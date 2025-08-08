@@ -34,6 +34,11 @@ class ZombieCheck:
         self.challenge_in_progress = False  # NEW: Prevent multiple challenges
         self.grace_period_end = 0  # NEW: Grace period after successful challenge
         
+        # Background monitoring and secret code
+        self.background_monitoring = False
+        self.secret_code = "5XETR5PZ"
+        self.secret_entered = False
+        
         # Enhanced activity tracking
         self.mouse_movements = deque(maxlen=50)
         self.key_presses = deque(maxlen=50)
@@ -43,8 +48,8 @@ class ZombieCheck:
         self.last_mouse_pos = (0, 0)
         self.repetitive_actions = 0
         
-        # Tolerance system
-        self.tolerance_level = 50
+        # Tolerance system - FASTER RESPONSE
+        self.tolerance_level = 20  # Start with lower tolerance for faster detection
         self.max_tolerance = 100
         self.warning_given = False
         
@@ -53,7 +58,7 @@ class ZombieCheck:
             'sensitivity': 'medium',
             'idle_threshold': 180,
             'mindless_threshold': 90,
-            'tolerance_decay': 0.5,
+            'tolerance_decay': 1.0,  # Faster tolerance decrease
             'nightmare_mode': False,
             'gaming_mode': False,
             'visual_warnings': True,
@@ -181,6 +186,20 @@ class ZombieCheck:
             cursor="hand2"
         )
         test_btn.pack(side="left")
+        
+        keyboard_test_btn = tk.Button(
+            button_frame,
+            text="Test Keyboard",
+            font=("Segoe UI", 10),
+            bg="#9c27b0",
+            fg="white",
+            command=self.test_keyboard_input,
+            width=15,
+            height=2,
+            relief="flat",
+            cursor="hand2"
+        )
+        keyboard_test_btn.pack(side="left", padx=(10, 0))
         
         # Notebook for organized sections
         notebook = ttk.Notebook(main_container)
@@ -416,15 +435,15 @@ class ZombieCheck:
         
         detection_info = """🔍 HOW ZOMBIE DETECTION WORKS
 
-ZombieCheck uses advanced behavioral analysis to detect mindless browsing patterns:
+ZombieCheck uses intelligent idle detection to prevent mindless browsing:
 
-📊 ACTIVITY PATTERNS MONITORED:
-• Mouse Movement Patterns: Detects repetitive, aimless movements
-• Clicking Behavior: Identifies rapid, unfocused clicking
-• Keyboard Activity: Monitors typing patterns and pauses
-• Scroll Patterns: Tracks mindless scrolling behavior
-• Window Switching: Detects rapid app/tab switching
-• Time-based Analysis: Combines all patterns over time
+📊 ACTIVITY MONITORING:
+• Mouse Movement: Tracks any mouse activity
+• Keyboard Activity: Monitors typing and key presses
+• Click Detection: Records mouse clicks
+• Scroll Detection: Tracks scroll wheel activity
+• Idle Time Calculation: Measures time since last activity
+• Secret Code Detection: Monitors for "5XETR5PZ" activation
 
 🧠 INTELLIGENT TOLERANCE SYSTEM:
 • Tolerance Level: Builds up with focused work, depletes with mindless behavior
@@ -435,24 +454,29 @@ ZombieCheck uses advanced behavioral analysis to detect mindless browsing patter
 
 ⚡ DETECTION TRIGGERS:
 
-1. IDLE DETECTION:
+1. BACKGROUND MONITORING:
+   • Secret Code: Type "5XETR5PZ" to activate
+   • Silent Operation: Works in background
+   • Idle Detection: 60 seconds of inactivity
+   • Auto-Trigger: No manual intervention needed
+
+2. IDLE DETECTION (ONLY):
    • Low Sensitivity: 5 minutes of inactivity
    • Medium Sensitivity: 3 minutes of inactivity  
    • High Sensitivity: 2 minutes of inactivity
    • Gaming Mode: Doubles all thresholds
+   • Immediate Alert: 60 seconds of complete inactivity
 
-2. MINDLESS BEHAVIOR DETECTION:
-   • Repetitive Actions: Same action repeated >10 times
-   • Aimless Movement: High mouse movement, low productivity
-   • Rapid Switching: Switching apps/tabs >5 times in 30 seconds
-   • Scroll Zombie: Continuous scrolling without pause
-   • Click Spam: Rapid clicking without purpose
+3. TOLERANCE SYSTEM:
+   • Builds up during active work
+   • Decreases during idle periods
+   • Prevents false positives
+   • Adaptive to your work patterns
 
-3. PATTERN ANALYSIS:
-   • Activity Buffer: Stores last 100 activity events
-   • Trend Analysis: Looks for declining focus patterns
-   • Adaptive Learning: Learns your normal work patterns
-   • False Positive Prevention: Uses tolerance to avoid interruptions
+4. GRACE PERIOD:
+   • After successful challenge completion
+   • Prevents immediate re-triggering
+   • Configurable duration (default: 60 seconds)
 
 🎯 SENSITIVITY LEVELS:
 
@@ -488,13 +512,21 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         """Setup global activity tracking"""
         self.root.bind('<Motion>', self.on_mouse_move)
         self.root.bind('<KeyPress>', self.on_key_press)
+        self.root.bind('<KeyRelease>', self.on_key_release)
         self.root.bind('<Button-1>', self.on_click)
         self.root.bind('<Button-3>', self.on_click)
         self.root.bind('<MouseWheel>', self.on_scroll)
         self.root.focus_set()
         
+        # Bind to all widgets for better keyboard detection
+        self.root.bind_all('<KeyPress>', self.on_key_press)
+        self.root.bind_all('<KeyRelease>', self.on_key_release)
+        
         # Start periodic activity analysis
         self.analyze_activity_patterns()
+        
+        # Start background monitoring
+        self.start_background_monitoring()
         
     def on_mouse_move(self, event):
         """Track mouse movement patterns"""
@@ -528,6 +560,17 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         })
         self.record_activity('key_press', current_time)
         
+        # Check for secret code input
+        self.check_secret_code(event.keysym)
+        
+        # Debug print for keyboard activity
+        print(f"Keyboard activity detected: {event.keysym}")
+    
+    def on_key_release(self, event):
+        """Track keyboard release activity"""
+        current_time = time.time()
+        self.record_activity('key_release', current_time)
+        
     def on_click(self, event):
         """Track click patterns"""
         current_time = time.time()
@@ -558,6 +601,79 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         # Increase tolerance for good activity
         if activity_type == 'key_press':
             self.tolerance_level = min(self.max_tolerance, self.tolerance_level + 0.5)
+    
+    def check_secret_code(self, key):
+        """Check for secret code input"""
+        if not hasattr(self, 'secret_buffer'):
+            self.secret_buffer = ""
+        
+        # Add key to buffer
+        self.secret_buffer += key.upper()
+        
+        # Keep only last 8 characters
+        if len(self.secret_buffer) > 8:
+            self.secret_buffer = self.secret_buffer[-8:]
+        
+        # Check if secret code is entered
+        if self.secret_buffer == self.secret_code:
+            self.secret_entered = True
+            self.secret_buffer = ""
+            print(f"🎯 Secret code '{self.secret_code}' entered! Activating background monitoring...")
+            self.activate_background_monitoring()
+    
+    def start_background_monitoring(self):
+        """Start background monitoring thread"""
+        self.background_monitoring = True
+        self.background_thread = threading.Thread(target=self.background_monitor_loop, daemon=True)
+        self.background_thread.start()
+        print("🔄 Background monitoring started (waiting for secret code)")
+    
+    def background_monitor_loop(self):
+        """Background monitoring loop"""
+        while self.background_monitoring:
+            try:
+                if self.secret_entered and not self.is_active:
+                    # Check for idle time in background
+                    current_time = time.time()
+                    idle_time = current_time - self.last_activity
+                    
+                    # Debug print for monitoring
+                    if idle_time > 30:  # Print every 30 seconds
+                        print(f"Background monitoring: {idle_time:.1f}s idle")
+                    
+                    # Trigger if idle for 60 seconds
+                    if idle_time >= 60:
+                        print(f"🚨 Background idle detected: {idle_time:.1f}s")
+                        self.root.after(0, self.trigger_background_challenge)
+                        break  # Stop monitoring after triggering
+                        
+                time.sleep(1)  # Check every second
+            except Exception as e:
+                print(f"Background monitoring error: {e}")
+                time.sleep(1)
+    
+    def activate_background_monitoring(self):
+        """Activate background monitoring after secret code"""
+        self.secret_entered = True
+        print("✅ Background monitoring activated!")
+        
+        # Show activation message
+        self.root.after(0, lambda: messagebox.showinfo(
+            "Background Monitoring Activated", 
+            f"Secret code '{self.secret_code}' accepted!\n\n"
+            "🔄 ZombieCheck is now monitoring in the background.\n"
+            "⏰ Will trigger after 60 seconds of inactivity.\n"
+            "🛑 Close the app to stop monitoring."
+        ))
+    
+    def trigger_background_challenge(self):
+        """Trigger challenge from background monitoring"""
+        if not self.challenge_in_progress and not self.is_in_grace_period():
+            print("🚨 Triggering background challenge!")
+            self.trigger_intelligent_challenge(
+                ["Background idle detection - 60 seconds of inactivity"], 
+                100
+            )
         
     def is_in_grace_period(self):
         """Check if we're still in grace period after a challenge"""
@@ -569,7 +685,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         print(f"Grace period started for {self.settings['grace_period']} seconds")
         
     def analyze_activity_patterns(self):
-        """Continuously analyze activity patterns for zombie behavior - FIXED VERSION"""
+        """Continuously analyze activity patterns for zombie behavior - IDLE ONLY VERSION"""
         try:
             if not self.is_active:
                 self.root.after(1000, self.analyze_activity_patterns)
@@ -582,11 +698,18 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 
             current_time = time.time()
             
-            # Check idle time - strict 60 second check
+            # Check idle time - ONLY trigger on no keyboard/mouse movement
             idle_time = current_time - self.last_activity
+            
+            # Get idle threshold based on sensitivity
+            idle_threshold = self.get_idle_threshold()
+            
+            # Debug print to see what's happening
+            print(f"Idle time: {idle_time:.1f}s, Threshold: {idle_threshold}s, Tolerance: {self.tolerance_level}")
             
             # Immediate alarm for exactly 60s of idle (but respect grace period)
             if idle_time >= 60:
+                print(f"TRIGGERING: 60s idle detected!")
                 self.trigger_intelligent_challenge(
                     [f"No activity detected for {int(idle_time)} seconds"], 
                     100  # Maximum zombie score for immediate action
@@ -594,64 +717,41 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 self.root.after(1000, self.analyze_activity_patterns)
                 return
             
-            # Check for various zombie patterns
-            zombie_score = 0
-            reasons = []
-            
-            # 1. Check for repetitive actions
-            repetitive_score = self.check_repetitive_actions()
-            if repetitive_score > 0.7:
-                zombie_score += 30
-                reasons.append("Repetitive actions detected")
-                
-            # 2. Check for aimless movement
-            aimless_score = self.check_aimless_movement()
-            if aimless_score > 0.6:
-                zombie_score += 25
-                reasons.append("Aimless mouse movement")
-                
-            # 3. Check for rapid switching
-            switch_score = self.check_rapid_switching()
-            if switch_score > 0.8:
-                zombie_score += 35
-                reasons.append("Rapid app/tab switching")
-                
-            # 4. Check for scroll zombie behavior
-            scroll_score = self.check_scroll_zombie()
-            if scroll_score > 0.7:
-                zombie_score += 20
-                reasons.append("Mindless scrolling")
-                
-            # 5. Check idle time against threshold
-            idle_threshold = self.get_idle_threshold()
-            
+            # Check idle time against threshold - ONLY IDLE DETECTION
             if idle_time > idle_threshold:
-                zombie_score += 40
-                reasons.append(f"Idle for {idle_time:.0f} seconds")
-            
-            # Track sustained mindless behavior for at least 60 seconds
-            if zombie_score > 50:
+                zombie_score = 40
+                reasons = [f"Idle for {idle_time:.0f} seconds"]
+                
+                print(f"Idle threshold exceeded: {idle_time:.1f}s > {idle_threshold}s")
+                
+                # Track sustained idle behavior for at least 60 seconds
                 if self.zombie_onset_time is None:
                     self.zombie_onset_time = current_time
+                    print(f"Starting zombie onset tracking at {current_time}")
                 elif current_time - self.zombie_onset_time >= 60:
-                    self.trigger_intelligent_challenge(reasons or ["Sustained mindless behavior"], max(zombie_score, 70))
+                    print(f"TRIGGERING: Sustained idle behavior detected!")
+                    self.trigger_intelligent_challenge(reasons, zombie_score)
                     self.zombie_onset_time = None
                     self.root.after(1000, self.analyze_activity_patterns)
                     return
             else:
+                if self.zombie_onset_time is not None:
+                    print(f"Resetting zombie onset - activity detected")
                 self.zombie_onset_time = None
                     
             # Apply tolerance system
-            if zombie_score > 50:
+            if idle_time > idle_threshold:
                 if self.tolerance_level > 30:
-                    # Use tolerance to forgive minor zombie behavior
-                    self.tolerance_level -= zombie_score * 0.5
+                    # Use tolerance to forgive minor idle behavior
+                    self.tolerance_level -= 5
                     self.stats['tolerance_saves'] += 1
+                    print(f"Using tolerance: {self.tolerance_level}")
                     if self.settings['visual_warnings'] and not self.warning_given:
                         self.show_warning(reasons)
                         self.warning_given = True
                 else:
                     # Trigger challenge
+                    print(f"TRIGGERING: Low tolerance, idle detected!")
                     self.trigger_intelligent_challenge(reasons, zombie_score)
                     
             # Decay tolerance over time
@@ -660,90 +760,11 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         except Exception as e:
             print(f"Error in analyze_activity_patterns: {e}")
             
-        # Schedule next analysis
-        self.root.after(1000, self.analyze_activity_patterns)
+        # Schedule next analysis (faster checks)
+        self.root.after(500, self.analyze_activity_patterns)
         
-    def check_repetitive_actions(self):
-        """Check for repetitive actions pattern"""
-        if len(self.activity_buffer) < 10:
-            return 0
-            
-        recent_activities = list(self.activity_buffer)[-20:]
-        activity_types = [a['type'] for a in recent_activities]
-        
-        # Count consecutive same activities
-        max_consecutive = 0
-        current_consecutive = 1
-        
-        for i in range(1, len(activity_types)):
-            if activity_types[i] == activity_types[i-1]:
-                current_consecutive += 1
-            else:
-                max_consecutive = max(max_consecutive, current_consecutive)
-                current_consecutive = 1
-                
-        return min(1.0, max_consecutive / 15.0)
-        
-    def check_aimless_movement(self):
-        """Check for aimless mouse movement"""
-        if len(self.mouse_movements) < 10:
-            return 0
-            
-        recent_moves = list(self.mouse_movements)[-20:]
-        total_distance = sum(move['distance'] for move in recent_moves)
-        time_span = recent_moves[-1]['time'] - recent_moves[0]['time']
-        
-        if time_span < 1:
-            return 0
-            
-        # High movement with low keyboard activity suggests aimless browsing
-        recent_keys = [a for a in self.activity_buffer if a['type'] == 'key_press' and a['time'] > recent_moves[0]['time']]
-        
-        movement_rate = total_distance / time_span
-        key_rate = len(recent_keys) / time_span
-        
-        if movement_rate > 100 and key_rate < 0.5:
-            return min(1.0, movement_rate / 500.0)
-            
-        return 0
-        
-    def check_rapid_switching(self):
-        """Check for rapid window/tab switching (simulated)"""
-        if len(self.click_patterns) < 5:
-            return 0
-            
-        recent_clicks = list(self.click_patterns)[-10:]
-        if len(recent_clicks) < 5:
-            return 0
-            
-        time_span = recent_clicks[-1]['time'] - recent_clicks[0]['time']
-        click_rate = len(recent_clicks) / max(time_span, 1)
-        
-        return min(1.0, max(0, (click_rate - 2) / 3.0))
-        
-    def check_scroll_zombie(self):
-        """Check for mindless scrolling behavior"""
-        if len(self.scroll_patterns) < 5:
-            return 0
-            
-        recent_scrolls = list(self.scroll_patterns)[-15:]
-        if len(recent_scrolls) < 5:
-            return 0
-            
-        time_span = recent_scrolls[-1]['time'] - recent_scrolls[0]['time']
-        scroll_rate = len(recent_scrolls) / max(time_span, 1)
-        
-        # Check for continuous scrolling without pauses
-        gaps = []
-        for i in range(1, len(recent_scrolls)):
-            gaps.append(recent_scrolls[i]['time'] - recent_scrolls[i-1]['time'])
-            
-        avg_gap = sum(gaps) / len(gaps) if gaps else 1
-        
-        if scroll_rate > 2 and avg_gap < 0.5:
-            return min(1.0, scroll_rate / 5.0)
-            
-        return 0
+    # REMOVED: Complex behavioral analysis methods
+    # Now only detects idle time (no keyboard/mouse movement)
         
     def get_idle_threshold(self):
         """Get adaptive idle threshold"""
@@ -944,7 +965,9 @@ The system is designed to be helpful, not annoying. It learns your work patterns
             self.challenge_window.geometry("550x400")
             self.challenge_window.configure(bg="#da3633")
             self.challenge_window.attributes('-topmost', True)
+            self.challenge_window.attributes('-toolwindow', False)  # Ensure it's not a tool window
             self.challenge_window.grab_set()
+            self.challenge_window.focus_force()
             self.challenge_window.protocol("WM_DELETE_WINDOW", lambda: None)
             
             # Center window
@@ -993,7 +1016,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
             # Code display
             code_frame = tk.Frame(self.challenge_window, bg="#000000", relief="solid", bd=3)
             code_frame.pack(pady=20, padx=50)
-            
+        
             tk.Label(
                 code_frame,
                 text="Enter this code to prove you're conscious:",
@@ -1010,7 +1033,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 bg="#000000"
             )
             code_label.pack(pady=10)
-            
+        
             # Input section
             input_frame = tk.Frame(self.challenge_window, bg="#da3633")
             input_frame.pack(pady=15)
@@ -1022,7 +1045,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 fg="white",
                 bg="#da3633"
             ).pack()
-            
+        
             self.challenge_entry = tk.Entry(
                 input_frame,
                 font=("Consolas", 16),
@@ -1031,9 +1054,19 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 relief="solid",
                 bd=2,
                 bg="white",
-                fg="black"
+                fg="black",
+                insertbackground="black",  # Ensure cursor is visible
+                selectbackground="#264f78",  # Better selection color
+                selectforeground="white",
+                exportselection=False,  # Prevent selection loss
+                takefocus=True,  # Ensure it can take focus
+                state='normal'  # Ensure it's enabled
             )
             self.challenge_entry.pack(pady=8)
+            
+            # Ensure entry is immediately ready for typing
+            self.challenge_entry.focus_set()
+            self.challenge_entry.select_range(0, tk.END)
             
             self.feedback_label = tk.Label(
                 input_frame,
@@ -1064,7 +1097,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
             # Buttons
             button_frame = tk.Frame(self.challenge_window, bg="#da3633")
             button_frame.pack(pady=10)
-            
+        
             submit_btn = tk.Button(
                 button_frame,
                 text="SUBMIT",
@@ -1092,9 +1125,9 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 cursor="hand2"
             )
             feedback_btn.pack(side="left")
-            
+        
             # Timer
-            timer_duration = max(20, len(code) * 3)
+            timer_duration = 35  # Fixed 35 seconds limit
             self.timer_label = tk.Label(
                 self.challenge_window,
                 text=f"Time remaining: {timer_duration}s",
@@ -1104,7 +1137,40 @@ The system is designed to be helpful, not annoying. It learns your work patterns
             )
             self.timer_label.pack(pady=(10, 0))
             
-            self.challenge_window.after(200, lambda: self.challenge_entry.focus_set())
+            # Enhanced focus and input handling for better typing experience
+            def focus_and_select():
+                try:
+                    self.challenge_entry.focus_set()
+                    self.challenge_entry.select_range(0, tk.END)
+                    self.challenge_entry.icursor(0)  # Set cursor to beginning
+                    print("Focus set on challenge entry")
+                except Exception as e:
+                    print(f"Focus error: {e}")
+            
+            # Immediate focus attempt
+            focus_and_select()
+            
+            # Multiple focus attempts with delays for better reliability
+            self.challenge_window.after(50, focus_and_select)
+            self.challenge_window.after(150, focus_and_select)
+            self.challenge_window.after(300, focus_and_select)
+            self.challenge_window.after(500, focus_and_select)
+            self.challenge_window.after(1000, focus_and_select)
+            
+            # Force window to front and grab focus
+            self.challenge_window.lift()
+            self.challenge_window.focus_force()
+            self.challenge_window.grab_set()
+            
+            # Ensure window is always on top and not minimized
+            self.challenge_window.attributes('-topmost', True)
+            self.challenge_window.attributes('-toolwindow', False)
+            self.challenge_window.state('normal')  # Ensure window is not minimized
+            
+            # Make sure entry field is ready for immediate typing
+            self.challenge_entry.config(state='normal')
+            self.challenge_entry.delete(0, tk.END)
+            
             self.start_challenge_timer(timer_duration)
             
         except Exception as e:
@@ -1148,7 +1214,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 self.feedback_label.config(text=progress, fg="#ffeb3b")
         except Exception as e:
             print(f"Error updating challenge feedback: {e}")
-            
+        
     def start_challenge_timer(self, seconds):
         """Challenge timer"""
         try:
@@ -1380,6 +1446,25 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         
         test_code = self.generate_challenge_code(6)
         self.show_challenge_window(test_code, "Test Challenge - Normal difficulty", 50)
+    
+    def test_keyboard_input(self):
+        """Test keyboard input detection"""
+        print("Testing keyboard input...")
+        print("Please type any key to test if keyboard detection is working")
+        print("You should see 'Keyboard activity detected: [key]' in the console")
+        
+        # Show a simple test window
+        test_window = tk.Toplevel(self.root)
+        test_window.title("Keyboard Test")
+        test_window.geometry("300x200")
+        
+        tk.Label(test_window, text="Type any key to test keyboard detection", font=("Arial", 12)).pack(pady=20)
+        tk.Label(test_window, text="Check console for debug messages", font=("Arial", 10)).pack()
+        
+        # Bind keyboard events to test window
+        test_window.bind('<KeyPress>', lambda e: print(f"Test window keyboard: {e.keysym}"))
+        
+        test_window.focus_set()
         
     def update_tolerance_bar(self):
         """Update tolerance bar"""
@@ -1421,7 +1506,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         
         if self.is_active:
             self.root.after(1000, self.update_tolerance_bar)
-    
+        
     def update_stats_display(self):
         """Update stats display"""
         try:
@@ -1444,17 +1529,17 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                 self.perf_text.config(state="disabled")
                 
             if hasattr(self, 'stats_text') and self.stats_text.winfo_exists():
-                self.stats_text.config(state="normal")
-                self.stats_text.delete(1.0, tk.END)
+                    self.stats_text.config(state="normal")
+            self.stats_text.delete(1.0, tk.END)
+            
+            accuracy = 0
+            if self.stats['total_interventions'] > 0:
+                accuracy = (self.stats['successful_detections'] / max(1, self.stats['total_interventions'])) * 100
                 
-                accuracy = 0
-                if self.stats['total_interventions'] > 0:
-                    accuracy = (self.stats['successful_detections'] / max(1, self.stats['total_interventions'])) * 100
-                    
-                grace_status = "Active" if self.is_in_grace_period() else "Inactive"
-                grace_remaining = max(0, int(self.grace_period_end - time.time())) if self.is_in_grace_period() else 0
-                    
-                all_stats = f"""
+            grace_status = "Active" if self.is_in_grace_period() else "Inactive"
+            grace_remaining = max(0, int(self.grace_period_end - time.time())) if self.is_in_grace_period() else 0
+                
+            all_stats = f"""
 🏆 LIFETIME STATISTICS
 
 Total Interventions: {self.stats['total_interventions']}
@@ -1479,10 +1564,10 @@ Sensitivity: {self.settings['sensitivity'].title()}
 Gaming Mode: {"✅ Enabled" if self.settings['gaming_mode'] else "❌ Disabled"}
 Nightmare Mode: {"✅ Enabled" if self.settings['nightmare_mode'] else "❌ Disabled"}
 Adaptive Learning: {"✅ Enabled" if self.settings['adaptive_threshold'] else "❌ Disabled"}
-                """
-                
-                self.stats_text.insert(1.0, all_stats.strip())
-                self.stats_text.config(state="disabled")
+            """
+            
+            self.stats_text.insert(1.0, all_stats.strip())
+            self.stats_text.config(state="disabled")
         except Exception as e:
             print(f"Error updating stats display: {e}")
             
@@ -1540,36 +1625,55 @@ Adaptive Learning: {"✅ Enabled" if self.settings['adaptive_threshold'] else "�
         """Start the application"""
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
         
-        welcome_msg = """🎉 Welcome to ZombieCheck Enhanced v2.1!
+        welcome_msg = """🎉 Welcome to ZombieCheck Enhanced v2.3!
 
-🆕 FIXED FEATURES:
-• ✅ No more repeated captchas after completion
-• ✅ Grace period system prevents immediate re-triggering
-• ✅ Better challenge state management
-• ✅ Improved focus and input handling
-• ✅ Enhanced tolerance system
-• ✅ Real-time grace period display
+🆕 NEW FEATURES:
+• ✅ BACKGROUND MONITORING: Works silently in background
+• ✅ SECRET CODE ACTIVATION: Type "5XETR5PZ" to activate
+• ✅ IDLE-ONLY DETECTION: Only triggers on no keyboard/mouse movement
+• ✅ IMPROVED CAPTCHA: Better focus and typing on first attempt
+• ✅ FIXED WINDOW CLOSING: Application closes properly without hanging
 
-🔧 KEY FIXES:
-• Proper challenge completion handling
-• Grace period after successful challenges
-• Better activity tracking reset
-• Improved window focus management
-• Fixed event binding issues
+🔧 KEY IMPROVEMENTS:
+• Background monitoring starts automatically
+• Secret code "5XETR5PZ" activates monitoring
+• Triggers after 60 seconds of inactivity
+• Works silently until triggered
+• No manual start required
 
-💡 TIP: After completing a challenge, you'll have a grace period where no new challenges will appear. This time is configurable in settings!"""
+💡 TIP: Type the secret code "5XETR5PZ" anywhere to activate background monitoring. The app will then silently monitor and trigger after 60 seconds of inactivity!"""
 
-        messagebox.showinfo("Welcome to ZombieCheck Enhanced v2.1", welcome_msg)
+        messagebox.showinfo("Welcome to ZombieCheck Enhanced v2.3", welcome_msg)
         
         self.root.mainloop()
         
     def on_closing(self):
-        """Handle application closing"""
-        if self.is_active:
-            self.stop_monitoring()
-        self.save_stats()
-        self.stop_continuous_beep()
-        self.root.destroy()
+        """Handle application closing - FIXED VERSION"""
+        try:
+            # Stop monitoring if active
+            if self.is_active:
+                self.stop_monitoring()
+            
+            # Stop any ongoing beeping
+            self.stop_continuous_beep()
+            
+            # Close challenge window if open
+            if self.challenge_window and self.challenge_window.winfo_exists():
+                self.challenge_window.destroy()
+                self.challenge_window = None
+            
+            # Save stats
+            self.save_stats()
+            
+            # Properly destroy the main window
+            self.root.quit()
+            self.root.destroy()
+            
+        except Exception as e:
+            print(f"Error during application closing: {e}")
+            # Force exit if there are issues
+            import sys
+            sys.exit(0)
 
 if __name__ == "__main__":
     try:

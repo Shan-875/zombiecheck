@@ -1,12 +1,12 @@
 {
   "stats": {
-    "total_interventions": 16,
-    "today_interventions": 16,
-    "longest_streak": 30,
-    "current_streak": 30,
-    "avg_response_time": 17.730648300844706,
+    "total_interventions": 25,
+    "today_interventions": 25,
+    "longest_streak": 39,
+    "current_streak": 39,
+    "avg_response_time": 22.33076403387395,
     "false_positives": 3,
-    "successful_detections": 24,
+    "successful_detections": 33,
     "tolerance_saves": 7,
     "daily_productivity_score": 100
   },
@@ -22,7 +22,7 @@
     "grace_period": 30,
     "scroll_threshold": 120
   },
-  "tolerance_level": 61.099999999999554,
-  "last_updated": "2025-08-09T02:15:47.127112",
+  "tolerance_level": 46.79999999999963,
+  "last_updated": "2025-08-09T03:43:18.808654",
   "version": "2.1"
 }
