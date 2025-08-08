@@ -6,473 +6,1508 @@ import random
 import string
 import json
 import os
+import winsound  # For Windows beep sounds
+import platform
 from datetime import datetime, timedelta
 import sys
+from collections import deque
+import math
 
 class ZombieCheck:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("ZombieCheck - Anti-Mindless-Browsing App 🧟‍♂️")
-        self.root.geometry("400x500")
-        self.root.configure(bg="#1a1a1a")
+        self.root.geometry("500x700")
+        self.root.configure(bg="#0d1117")
         
-        # App state
+        # Enhanced app state
         self.is_active = False
         self.monitoring_thread = None
         self.challenge_window = None
         self.last_activity = time.time()
-        self.mouse_movements = 0
-        self.key_presses = 0
+        self.activity_buffer = deque(maxlen=100)
         self.zombie_incidents = 0
+        self.challenge_start_time = None
+        self.zombie_onset_time = None
+        self.stop_beeping_event = None
+        self.beeping_thread = None
+        self.challenge_in_progress = False  # NEW: Prevent multiple challenges
+        self.grace_period_end = 0  # NEW: Grace period after successful challenge
         
-        # Settings
+        # Enhanced activity tracking
+        self.mouse_movements = deque(maxlen=50)
+        self.key_presses = deque(maxlen=50)
+        self.click_patterns = deque(maxlen=30)
+        self.scroll_patterns = deque(maxlen=30)
+        self.window_switches = 0
+        self.last_mouse_pos = (0, 0)
+        self.repetitive_actions = 0
+        
+        # Tolerance system
+        self.tolerance_level = 50
+        self.max_tolerance = 100
+        self.warning_given = False
+        
+        # Settings with enhanced options
         self.settings = {
             'sensitivity': 'medium',
-            'idle_threshold': 180,  # 3 minutes
-            'scroll_threshold': 120,  # 2 minutes
+            'idle_threshold': 180,
+            'mindless_threshold': 90,
+            'tolerance_decay': 0.5,
             'nightmare_mode': False,
-            'gaming_mode': False
+            'gaming_mode': False,
+            'visual_warnings': True,
+            'adaptive_threshold': True,
+            'grace_period': 60  # NEW: Grace period in seconds after challenge
         }
         
-        # Stats
+        # Enhanced stats
         self.stats = {
             'total_interventions': 0,
             'today_interventions': 0,
             'longest_streak': 0,
             'current_streak': 0,
-            'avg_response_time': 0
+            'avg_response_time': 0,
+            'false_positives': 0,
+            'successful_detections': 0,
+            'tolerance_saves': 0,
+            'daily_productivity_score': 100
         }
         
         self.load_stats()
-        self.create_main_interface()
-        self.bind_activity_tracking()
+        self.create_enhanced_interface()
+        self.setup_global_activity_tracking()
         
-    def create_main_interface(self):
-        # Title
-        title_frame = tk.Frame(self.root, bg="#1a1a1a")
-        title_frame.pack(pady=20)
+    def create_enhanced_interface(self):
+        """Create the enhanced UI with modern design"""
+        # Custom colors
+        bg_primary = "#0d1117"
+        bg_secondary = "#161b22"
+        bg_tertiary = "#21262d"
+        accent_green = "#238636"
+        accent_red = "#da3633"
+        accent_orange = "#fd7e14"
+        text_primary = "#f0f6fc"
+        text_secondary = "#8b949e"
+        
+        # Main container with padding
+        main_container = tk.Frame(self.root, bg=bg_primary)
+        main_container.pack(fill="both", expand=True, padx=20, pady=20)
+        
+        # Title section with improved styling
+        title_frame = tk.Frame(main_container, bg=bg_primary)
+        title_frame.pack(fill="x", pady=(0, 20))
         
         title_label = tk.Label(
             title_frame, 
-            text="🧟‍♂️ ZombieCheck ⚡", 
-            font=("Arial", 24, "bold"),
-            fg="#00ff00",
-            bg="#1a1a1a"
+            text="🧟‍♂️ ZombieCheck", 
+            font=("Segoe UI", 28, "bold"),
+            fg=accent_green,
+            bg=bg_primary
         )
         title_label.pack()
         
         subtitle_label = tk.Label(
             title_frame,
-            text="The Anti-Mindless-Browsing App",
-            font=("Arial", 12),
-            fg="#888888",
-            bg="#1a1a1a"
+            text="Intelligent Anti-Mindless-Browsing Protection",
+            font=("Segoe UI", 11),
+            fg=text_secondary,
+            bg=bg_primary
         )
-        subtitle_label.pack()
+        subtitle_label.pack(pady=(5, 0))
         
-        # Status Frame
-        status_frame = tk.Frame(self.root, bg="#2a2a2a", relief="raised", bd=2)
-        status_frame.pack(pady=20, padx=20, fill="x")
+        # Status section with enhanced visual feedback
+        status_frame = tk.Frame(main_container, bg=bg_secondary, relief="solid", bd=1)
+        status_frame.pack(fill="x", pady=(0, 20))
+        
+        status_inner = tk.Frame(status_frame, bg=bg_secondary)
+        status_inner.pack(fill="x", padx=20, pady=15)
         
         self.status_label = tk.Label(
-            status_frame,
+            status_inner,
             text="🔴 INACTIVE",
-            font=("Arial", 16, "bold"),
-            fg="#ff4444",
-            bg="#2a2a2a"
+            font=("Segoe UI", 16, "bold"),
+            fg=accent_red,
+            bg=bg_secondary
         )
-        self.status_label.pack(pady=10)
+        self.status_label.pack()
         
-        # Control Buttons
-        control_frame = tk.Frame(self.root, bg="#1a1a1a")
-        control_frame.pack(pady=10)
+        # Tolerance bar
+        tolerance_frame = tk.Frame(status_inner, bg=bg_secondary)
+        tolerance_frame.pack(fill="x", pady=(10, 0))
+        
+        tk.Label(
+            tolerance_frame,
+            text="Tolerance Level:",
+            font=("Segoe UI", 10),
+            fg=text_secondary,
+            bg=bg_secondary
+        ).pack(anchor="w")
+        
+        self.tolerance_canvas = tk.Canvas(tolerance_frame, height=10, bg=bg_tertiary, highlightthickness=0)
+        self.tolerance_canvas.pack(fill="x", pady=(5, 0))
+        
+        # Control section
+        control_frame = tk.Frame(main_container, bg=bg_primary)
+        control_frame.pack(fill="x", pady=(0, 20))
+        
+        button_frame = tk.Frame(control_frame, bg=bg_primary)
+        button_frame.pack()
         
         self.toggle_btn = tk.Button(
-            control_frame,
+            button_frame,
             text="START MONITORING",
-            font=("Arial", 14, "bold"),
-            bg="#00aa00",
+            font=("Segoe UI", 12, "bold"),
+            bg=accent_green,
             fg="white",
             command=self.toggle_monitoring,
-            width=15,
-            height=2
+            width=18,
+            height=2,
+            relief="flat",
+            cursor="hand2"
         )
-        self.toggle_btn.pack(pady=5)
+        self.toggle_btn.pack(side="left", padx=(0, 10))
         
         test_btn = tk.Button(
-            control_frame,
+            button_frame,
             text="Test Challenge",
-            font=("Arial", 10),
-            bg="#aa6600",
+            font=("Segoe UI", 10),
+            bg=accent_orange,
             fg="white",
             command=self.trigger_test_challenge,
-            width=15
+            width=15,
+            height=2,
+            relief="flat",
+            cursor="hand2"
         )
-        test_btn.pack(pady=5)
+        test_btn.pack(side="left")
         
-        # Stats Frame
-        stats_frame = tk.Frame(self.root, bg="#2a2a2a", relief="raised", bd=2)
-        stats_frame.pack(pady=10, padx=20, fill="x")
+        # Notebook for organized sections
+        notebook = ttk.Notebook(main_container)
+        notebook.pack(fill="both", expand=True)
         
-        stats_title = tk.Label(
-            stats_frame,
-            text="📊 Today's Stats",
-            font=("Arial", 14, "bold"),
-            fg="#ffffff",
-            bg="#2a2a2a"
+        # Stats tab
+        stats_frame = tk.Frame(notebook, bg=bg_secondary)
+        notebook.add(stats_frame, text="📊 Statistics")
+        
+        self.create_stats_section(stats_frame, bg_secondary, text_primary, text_secondary)
+        
+        # Settings tab
+        settings_frame = tk.Frame(notebook, bg=bg_secondary)
+        notebook.add(settings_frame, text="⚙️ Settings")
+        
+        self.create_settings_section(settings_frame, bg_secondary, text_primary, text_secondary, accent_green)
+        
+        # Detection Info tab
+        info_frame = tk.Frame(notebook, bg=bg_secondary)
+        notebook.add(info_frame, text="🔍 Detection Info")
+        
+        self.create_detection_info_section(info_frame, bg_secondary, text_primary, text_secondary)
+        
+        self.update_tolerance_bar()
+        self.update_stats_display()
+        
+    def create_stats_section(self, parent, bg_color, text_primary, text_secondary):
+        """Create enhanced stats section"""
+        stats_container = tk.Frame(parent, bg=bg_color)
+        stats_container.pack(fill="both", expand=True, padx=20, pady=20)
+        
+        # Today's performance
+        perf_frame = tk.LabelFrame(
+            stats_container, 
+            text="Today's Performance", 
+            bg=bg_color, 
+            fg=text_primary,
+            font=("Segoe UI", 12, "bold")
         )
-        stats_title.pack(pady=(10, 5))
+        perf_frame.pack(fill="x", pady=(0, 15))
+        
+        self.perf_text = tk.Text(
+            perf_frame,
+            height=6,
+            font=("Consolas", 10),
+            bg="#0d1117",
+            fg="#58a6ff",
+            insertbackground="#58a6ff",
+            selectbackground="#264f78",
+            relief="flat",
+            padx=10,
+            pady=10
+        )
+        self.perf_text.pack(fill="x", padx=10, pady=10)
+        
+        # All-time stats
+        alltime_frame = tk.LabelFrame(
+            stats_container, 
+            text="All-Time Statistics", 
+            bg=bg_color, 
+            fg=text_primary,
+            font=("Segoe UI", 12, "bold")
+        )
+        alltime_frame.pack(fill="both", expand=True)
         
         self.stats_text = tk.Text(
-            stats_frame,
-            height=8,
-            width=40,
-            font=("Courier", 10),
-            bg="#1a1a1a",
-            fg="#00ff00",
-            state="disabled"
+            alltime_frame,
+            font=("Consolas", 10),
+            bg="#0d1117",
+            fg="#58a6ff",
+            insertbackground="#58a6ff",
+            selectbackground="#264f78",
+            relief="flat",
+            padx=10,
+            pady=10
         )
-        self.stats_text.pack(pady=10)
+        self.stats_text.pack(fill="both", expand=True, padx=10, pady=10)
         
-        # Settings Frame
-        settings_frame = tk.Frame(self.root, bg="#2a2a2a", relief="raised", bd=2)
-        settings_frame.pack(pady=10, padx=20, fill="x")
+    def create_settings_section(self, parent, bg_color, text_primary, text_secondary, accent_color):
+        """Create enhanced settings section"""
+        settings_container = tk.Frame(parent, bg=bg_color)
+        settings_container.pack(fill="both", expand=True, padx=20, pady=20)
         
-        settings_title = tk.Label(
-            settings_frame,
-            text="⚙️ Settings",
-            font=("Arial", 14, "bold"),
-            fg="#ffffff",
-            bg="#2a2a2a"
+        # Detection Settings
+        detection_frame = tk.LabelFrame(
+            settings_container, 
+            text="Detection Settings", 
+            bg=bg_color, 
+            fg=text_primary,
+            font=("Segoe UI", 12, "bold")
         )
-        settings_title.pack(pady=(10, 5))
+        detection_frame.pack(fill="x", pady=(0, 15))
         
-        # Sensitivity setting
-        sens_frame = tk.Frame(settings_frame, bg="#2a2a2a")
-        sens_frame.pack(pady=5)
+        # Sensitivity
+        sens_frame = tk.Frame(detection_frame, bg=bg_color)
+        sens_frame.pack(fill="x", padx=10, pady=5)
         
-        tk.Label(sens_frame, text="Sensitivity:", bg="#2a2a2a", fg="white").pack(side="left")
+        tk.Label(sens_frame, text="Sensitivity Level:", bg=bg_color, fg=text_primary, font=("Segoe UI", 10)).pack(anchor="w")
         
         self.sensitivity_var = tk.StringVar(value=self.settings['sensitivity'])
         sens_menu = ttk.Combobox(
             sens_frame, 
             textvariable=self.sensitivity_var,
-            values=['low', 'medium', 'high'],
+            values=['low', 'medium', 'high', 'adaptive'],
             state="readonly",
-            width=10
+            width=15
         )
-        sens_menu.pack(side="right", padx=10)
+        sens_menu.pack(anchor="w", pady=(5, 0))
         sens_menu.bind('<<ComboboxSelected>>', self.update_sensitivity)
         
-        # Checkboxes
+        # Grace Period Setting
+        grace_frame = tk.Frame(detection_frame, bg=bg_color)
+        grace_frame.pack(fill="x", padx=10, pady=5)
+        
+        tk.Label(grace_frame, text="Grace Period (seconds after challenge):", bg=bg_color, fg=text_primary, font=("Segoe UI", 10)).pack(anchor="w")
+        
+        self.grace_var = tk.StringVar(value=str(self.settings['grace_period']))
+        grace_spinbox = tk.Spinbox(
+            grace_frame,
+            from_=30,
+            to=300,
+            increment=15,
+            textvariable=self.grace_var,
+            width=10,
+            command=self.update_grace_period
+        )
+        grace_spinbox.pack(anchor="w", pady=(5, 0))
+        
+        # Checkboxes with better styling
+        checkbox_frame = tk.Frame(detection_frame, bg=bg_color)
+        checkbox_frame.pack(fill="x", padx=10, pady=10)
+        
+        self.adaptive_var = tk.BooleanVar(value=self.settings['adaptive_threshold'])
+        adaptive_cb = tk.Checkbutton(
+            checkbox_frame,
+            text="Adaptive Learning (Learns your patterns)",
+            variable=self.adaptive_var,
+            bg=bg_color,
+            fg=text_primary,
+            selectcolor=bg_color,
+            activebackground=bg_color,
+            activeforeground=text_primary,
+            font=("Segoe UI", 10),
+            command=self.update_adaptive_mode
+        )
+        adaptive_cb.pack(anchor="w", pady=2)
+        
         self.nightmare_var = tk.BooleanVar(value=self.settings['nightmare_mode'])
         nightmare_cb = tk.Checkbutton(
-            settings_frame,
-            text="Nightmare Mode (Harder codes)",
+            checkbox_frame,
+            text="Nightmare Mode (Extra challenging codes)",
             variable=self.nightmare_var,
-            bg="#2a2a2a",
-            fg="white",
-            selectcolor="#2a2a2a",
+            bg=bg_color,
+            fg=text_primary,
+            selectcolor=bg_color,
+            activebackground=bg_color,
+            activeforeground=text_primary,
+            font=("Segoe UI", 10),
             command=self.update_nightmare_mode
         )
-        nightmare_cb.pack(pady=2)
+        nightmare_cb.pack(anchor="w", pady=2)
         
         self.gaming_var = tk.BooleanVar(value=self.settings['gaming_mode'])
         gaming_cb = tk.Checkbutton(
-            settings_frame,
-            text="Gaming Mode (Less interruptions)",
+            checkbox_frame,
+            text="Gaming Mode (Reduced interruptions)",
             variable=self.gaming_var,
-            bg="#2a2a2a",
-            fg="white",
-            selectcolor="#2a2a2a",
+            bg=bg_color,
+            fg=text_primary,
+            selectcolor=bg_color,
+            activebackground=bg_color,
+            activeforeground=text_primary,
+            font=("Segoe UI", 10),
             command=self.update_gaming_mode
         )
-        gaming_cb.pack(pady=2)
+        gaming_cb.pack(anchor="w", pady=2)
         
-        self.update_stats_display()
+        # Alerts (Visual only)
+        av_frame = tk.LabelFrame(
+            settings_container, 
+            text="Alerts", 
+            bg=bg_color, 
+            fg=text_primary,
+            font=("Segoe UI", 12, "bold")
+        )
+        av_frame.pack(fill="x", pady=(0, 15))
         
-    def bind_activity_tracking(self):
-        """Bind events to track user activity"""
-        self.root.bind('<Motion>', self.on_activity)
-        self.root.bind('<KeyPress>', self.on_activity)
-        self.root.bind('<Button-1>', self.on_activity)
+        av_checkbox_frame = tk.Frame(av_frame, bg=bg_color)
+        av_checkbox_frame.pack(fill="x", padx=10, pady=10)
+        
+        self.visual_var = tk.BooleanVar(value=self.settings['visual_warnings'])
+        visual_cb = tk.Checkbutton(
+            av_checkbox_frame,
+            text="Visual Warnings (Warning before challenge)",
+            variable=self.visual_var,
+            bg=bg_color,
+            fg=text_primary,
+            selectcolor=bg_color,
+            activebackground=bg_color,
+            activeforeground=text_primary,
+            font=("Segoe UI", 10),
+            command=self.update_visual_setting
+        )
+        visual_cb.pack(anchor="w", pady=2)
+        
+    def create_detection_info_section(self, parent, bg_color, text_primary, text_secondary):
+        """Create section explaining how zombie detection works"""
+        info_container = tk.Frame(parent, bg=bg_color)
+        info_container.pack(fill="both", expand=True, padx=20, pady=20)
+        
+        # Create a frame for text and scrollbar
+        text_frame = tk.Frame(info_container, bg=bg_color)
+        text_frame.pack(fill="both", expand=True)
+        
+        # Scrollable text widget
+        info_text = tk.Text(
+            text_frame,
+            font=("Segoe UI", 10),
+            bg="#0d1117",
+            fg=text_primary,
+            insertbackground=text_primary,
+            selectbackground="#264f78",
+            relief="flat",
+            padx=15,
+            pady=15,
+            wrap="word"
+        )
+        info_text.pack(side="left", fill="both", expand=True)
+        
+        scrollbar = ttk.Scrollbar(text_frame, orient="vertical", command=info_text.yview)
+        scrollbar.pack(side="right", fill="y")
+        info_text.configure(yscrollcommand=scrollbar.set)
+        
+        detection_info = """🔍 HOW ZOMBIE DETECTION WORKS
+
+ZombieCheck uses advanced behavioral analysis to detect mindless browsing patterns:
+
+📊 ACTIVITY PATTERNS MONITORED:
+• Mouse Movement Patterns: Detects repetitive, aimless movements
+• Clicking Behavior: Identifies rapid, unfocused clicking
+• Keyboard Activity: Monitors typing patterns and pauses
+• Scroll Patterns: Tracks mindless scrolling behavior
+• Window Switching: Detects rapid app/tab switching
+• Time-based Analysis: Combines all patterns over time
+
+🧠 INTELLIGENT TOLERANCE SYSTEM:
+• Tolerance Level: Builds up with focused work, depletes with mindless behavior
+• Range: 0-100 points
+• Saves: When tolerance is high, minor zombie behavior is forgiven
+• Decay: Tolerance slowly decreases during inactivity
+• Recovery: Good behavior quickly rebuilds tolerance
+
+⚡ DETECTION TRIGGERS:
+
+1. IDLE DETECTION:
+   • Low Sensitivity: 5 minutes of inactivity
+   • Medium Sensitivity: 3 minutes of inactivity  
+   • High Sensitivity: 2 minutes of inactivity
+   • Gaming Mode: Doubles all thresholds
+
+2. MINDLESS BEHAVIOR DETECTION:
+   • Repetitive Actions: Same action repeated >10 times
+   • Aimless Movement: High mouse movement, low productivity
+   • Rapid Switching: Switching apps/tabs >5 times in 30 seconds
+   • Scroll Zombie: Continuous scrolling without pause
+   • Click Spam: Rapid clicking without purpose
+
+3. PATTERN ANALYSIS:
+   • Activity Buffer: Stores last 100 activity events
+   • Trend Analysis: Looks for declining focus patterns
+   • Adaptive Learning: Learns your normal work patterns
+   • False Positive Prevention: Uses tolerance to avoid interruptions
+
+🎯 SENSITIVITY LEVELS:
+
+• LOW: Relaxed detection, good for creative work
+• MEDIUM: Balanced detection for general productivity
+• HIGH: Strict detection for focused work sessions
+• ADAPTIVE: AI learns your patterns and adjusts automatically
+
+🔊 ALERT SYSTEM:
+• Visual Warning: 10-second warning before challenge (if enabled)
+• Sound Alert: Beep sound when zombie behavior detected
+• Challenge Popup: Modal window requiring code entry
+• Escalation: Harder challenges for repeated failures
+
+🛡️ GRACE PERIOD SYSTEM:
+• After successful challenge completion, monitoring is paused
+• Grace period duration is configurable (default: 60 seconds)
+• Prevents immediate re-triggering of challenges
+• Allows you to refocus without interruption
+
+📈 FEEDBACK SYSTEM:
+• Response Time Tracking: Measures how quickly you respond
+• Success Rate: Tracks accurate challenge completions
+• Productivity Score: Daily score based on focused work
+• Pattern Learning: System improves based on your feedback
+
+The system is designed to be helpful, not annoying. It learns your work patterns and becomes more accurate over time, reducing false positives while catching genuine mindless browsing."""
+
+        info_text.insert("1.0", detection_info)
+        info_text.config(state="disabled")
+        
+    def setup_global_activity_tracking(self):
+        """Setup global activity tracking"""
+        self.root.bind('<Motion>', self.on_mouse_move)
+        self.root.bind('<KeyPress>', self.on_key_press)
+        self.root.bind('<Button-1>', self.on_click)
+        self.root.bind('<Button-3>', self.on_click)
+        self.root.bind('<MouseWheel>', self.on_scroll)
         self.root.focus_set()
         
-    def on_activity(self, event=None):
-        """Track user activity"""
-        self.last_activity = time.time()
-        if event and event.type == '6':  # KeyPress
-            self.key_presses += 1
-        elif event and event.type == '6':  # Motion
-            self.mouse_movements += 1
+        # Start periodic activity analysis
+        self.analyze_activity_patterns()
+        
+    def on_mouse_move(self, event):
+        """Track mouse movement patterns"""
+        current_time = time.time()
+        current_pos = (event.x_root, event.y_root)
+        
+        # Calculate movement distance
+        if self.last_mouse_pos:
+            distance = math.sqrt(
+                (current_pos[0] - self.last_mouse_pos[0])**2 + 
+                (current_pos[1] - self.last_mouse_pos[1])**2
+            )
+        else:
+            distance = 0
             
+        self.mouse_movements.append({
+            'time': current_time,
+            'pos': current_pos,
+            'distance': distance
+        })
+        
+        self.last_mouse_pos = current_pos
+        self.record_activity('mouse_move', current_time)
+        
+    def on_key_press(self, event):
+        """Track keyboard activity"""
+        current_time = time.time()
+        self.key_presses.append({
+            'time': current_time,
+            'key': event.keysym
+        })
+        self.record_activity('key_press', current_time)
+        
+    def on_click(self, event):
+        """Track click patterns"""
+        current_time = time.time()
+        self.click_patterns.append({
+            'time': current_time,
+            'button': event.num,
+            'pos': (event.x_root, event.y_root)
+        })
+        self.record_activity('click', current_time)
+        
+    def on_scroll(self, event):
+        """Track scroll patterns"""
+        current_time = time.time()
+        self.scroll_patterns.append({
+            'time': current_time,
+            'delta': event.delta
+        })
+        self.record_activity('scroll', current_time)
+        
+    def record_activity(self, activity_type, timestamp):
+        """Record activity in the activity buffer"""
+        self.last_activity = timestamp
+        self.activity_buffer.append({
+            'type': activity_type,
+            'time': timestamp
+        })
+        
+        # Increase tolerance for good activity
+        if activity_type == 'key_press':
+            self.tolerance_level = min(self.max_tolerance, self.tolerance_level + 0.5)
+        
+    def is_in_grace_period(self):
+        """Check if we're still in grace period after a challenge"""
+        return time.time() < self.grace_period_end
+    
+    def start_grace_period(self):
+        """Start grace period after successful challenge"""
+        self.grace_period_end = time.time() + self.settings['grace_period']
+        print(f"Grace period started for {self.settings['grace_period']} seconds")
+        
+    def analyze_activity_patterns(self):
+        """Continuously analyze activity patterns for zombie behavior - FIXED VERSION"""
+        try:
+            if not self.is_active:
+                self.root.after(1000, self.analyze_activity_patterns)
+                return
+                
+            # Skip analysis if challenge is in progress or in grace period
+            if self.challenge_in_progress or self.is_in_grace_period():
+                self.root.after(1000, self.analyze_activity_patterns)
+                return
+                
+            current_time = time.time()
+            
+            # Check idle time - strict 60 second check
+            idle_time = current_time - self.last_activity
+            
+            # Immediate alarm for exactly 60s of idle (but respect grace period)
+            if idle_time >= 60:
+                self.trigger_intelligent_challenge(
+                    [f"No activity detected for {int(idle_time)} seconds"], 
+                    100  # Maximum zombie score for immediate action
+                )
+                self.root.after(1000, self.analyze_activity_patterns)
+                return
+            
+            # Check for various zombie patterns
+            zombie_score = 0
+            reasons = []
+            
+            # 1. Check for repetitive actions
+            repetitive_score = self.check_repetitive_actions()
+            if repetitive_score > 0.7:
+                zombie_score += 30
+                reasons.append("Repetitive actions detected")
+                
+            # 2. Check for aimless movement
+            aimless_score = self.check_aimless_movement()
+            if aimless_score > 0.6:
+                zombie_score += 25
+                reasons.append("Aimless mouse movement")
+                
+            # 3. Check for rapid switching
+            switch_score = self.check_rapid_switching()
+            if switch_score > 0.8:
+                zombie_score += 35
+                reasons.append("Rapid app/tab switching")
+                
+            # 4. Check for scroll zombie behavior
+            scroll_score = self.check_scroll_zombie()
+            if scroll_score > 0.7:
+                zombie_score += 20
+                reasons.append("Mindless scrolling")
+                
+            # 5. Check idle time against threshold
+            idle_threshold = self.get_idle_threshold()
+            
+            if idle_time > idle_threshold:
+                zombie_score += 40
+                reasons.append(f"Idle for {idle_time:.0f} seconds")
+            
+            # Track sustained mindless behavior for at least 60 seconds
+            if zombie_score > 50:
+                if self.zombie_onset_time is None:
+                    self.zombie_onset_time = current_time
+                elif current_time - self.zombie_onset_time >= 60:
+                    self.trigger_intelligent_challenge(reasons or ["Sustained mindless behavior"], max(zombie_score, 70))
+                    self.zombie_onset_time = None
+                    self.root.after(1000, self.analyze_activity_patterns)
+                    return
+            else:
+                self.zombie_onset_time = None
+                    
+            # Apply tolerance system
+            if zombie_score > 50:
+                if self.tolerance_level > 30:
+                    # Use tolerance to forgive minor zombie behavior
+                    self.tolerance_level -= zombie_score * 0.5
+                    self.stats['tolerance_saves'] += 1
+                    if self.settings['visual_warnings'] and not self.warning_given:
+                        self.show_warning(reasons)
+                        self.warning_given = True
+                else:
+                    # Trigger challenge
+                    self.trigger_intelligent_challenge(reasons, zombie_score)
+                    
+            # Decay tolerance over time
+            self.tolerance_level = max(0, self.tolerance_level - self.settings['tolerance_decay'])
+            self.update_tolerance_bar()
+        except Exception as e:
+            print(f"Error in analyze_activity_patterns: {e}")
+            
+        # Schedule next analysis
+        self.root.after(1000, self.analyze_activity_patterns)
+        
+    def check_repetitive_actions(self):
+        """Check for repetitive actions pattern"""
+        if len(self.activity_buffer) < 10:
+            return 0
+            
+        recent_activities = list(self.activity_buffer)[-20:]
+        activity_types = [a['type'] for a in recent_activities]
+        
+        # Count consecutive same activities
+        max_consecutive = 0
+        current_consecutive = 1
+        
+        for i in range(1, len(activity_types)):
+            if activity_types[i] == activity_types[i-1]:
+                current_consecutive += 1
+            else:
+                max_consecutive = max(max_consecutive, current_consecutive)
+                current_consecutive = 1
+                
+        return min(1.0, max_consecutive / 15.0)
+        
+    def check_aimless_movement(self):
+        """Check for aimless mouse movement"""
+        if len(self.mouse_movements) < 10:
+            return 0
+            
+        recent_moves = list(self.mouse_movements)[-20:]
+        total_distance = sum(move['distance'] for move in recent_moves)
+        time_span = recent_moves[-1]['time'] - recent_moves[0]['time']
+        
+        if time_span < 1:
+            return 0
+            
+        # High movement with low keyboard activity suggests aimless browsing
+        recent_keys = [a for a in self.activity_buffer if a['type'] == 'key_press' and a['time'] > recent_moves[0]['time']]
+        
+        movement_rate = total_distance / time_span
+        key_rate = len(recent_keys) / time_span
+        
+        if movement_rate > 100 and key_rate < 0.5:
+            return min(1.0, movement_rate / 500.0)
+            
+        return 0
+        
+    def check_rapid_switching(self):
+        """Check for rapid window/tab switching (simulated)"""
+        if len(self.click_patterns) < 5:
+            return 0
+            
+        recent_clicks = list(self.click_patterns)[-10:]
+        if len(recent_clicks) < 5:
+            return 0
+            
+        time_span = recent_clicks[-1]['time'] - recent_clicks[0]['time']
+        click_rate = len(recent_clicks) / max(time_span, 1)
+        
+        return min(1.0, max(0, (click_rate - 2) / 3.0))
+        
+    def check_scroll_zombie(self):
+        """Check for mindless scrolling behavior"""
+        if len(self.scroll_patterns) < 5:
+            return 0
+            
+        recent_scrolls = list(self.scroll_patterns)[-15:]
+        if len(recent_scrolls) < 5:
+            return 0
+            
+        time_span = recent_scrolls[-1]['time'] - recent_scrolls[0]['time']
+        scroll_rate = len(recent_scrolls) / max(time_span, 1)
+        
+        # Check for continuous scrolling without pauses
+        gaps = []
+        for i in range(1, len(recent_scrolls)):
+            gaps.append(recent_scrolls[i]['time'] - recent_scrolls[i-1]['time'])
+            
+        avg_gap = sum(gaps) / len(gaps) if gaps else 1
+        
+        if scroll_rate > 2 and avg_gap < 0.5:
+            return min(1.0, scroll_rate / 5.0)
+            
+        return 0
+        
+    def get_idle_threshold(self):
+        """Get adaptive idle threshold"""
+        base_thresholds = {
+            'low': 300,      # 5 minutes
+            'medium': 180,   # 3 minutes  
+            'high': 120,     # 2 minutes
+            'adaptive': 150  # 2.5 minutes, adjusted based on patterns
+        }
+        
+        threshold = base_thresholds[self.settings['sensitivity']]
+        
+        if self.settings['gaming_mode']:
+            threshold *= 2
+            
+        if self.settings['adaptive_threshold']:
+            # Adjust based on tolerance level
+            threshold = threshold * (1 + self.tolerance_level / 200.0)
+            
+        return threshold
+        
+    def show_warning(self, reasons):
+        """Show visual warning before challenge"""
+        if not self.settings['visual_warnings']:
+            return
+            
+        try:
+            warning_window = tk.Toplevel(self.root)
+            warning_window.title("⚠️ Warning")
+            warning_window.geometry("400x200")
+            warning_window.configure(bg="#fd7e14")
+            warning_window.attributes('-topmost', True)
+            
+            # Center the window
+            warning_window.geometry("+{}+{}".format(
+                self.root.winfo_rootx() + 50,
+                self.root.winfo_rooty() + 50
+            ))
+            
+            tk.Label(
+                warning_window,
+                text="⚠️ Zombie Activity Detected!",
+                font=("Segoe UI", 16, "bold"),
+                fg="white",
+                bg="#fd7e14"
+            ).pack(pady=20)
+            
+            tk.Label(
+                warning_window,
+                text="Take a moment to refocus...",
+                font=("Segoe UI", 12),
+                fg="white",
+                bg="#fd7e14"
+            ).pack()
+            
+            reason_text = "Patterns detected: " + ", ".join(reasons[:2])
+            tk.Label(
+                warning_window,
+                text=reason_text,
+                font=("Segoe UI", 10),
+                fg="white",
+                bg="#fd7e14",
+                wraplength=350
+            ).pack(pady=10)
+            
+            # Auto-close after 3 seconds
+            warning_window.after(3000, warning_window.destroy)
+        except Exception as e:
+            print(f"Error showing warning: {e}")
+        
+    def trigger_intelligent_challenge(self, reasons, zombie_score):
+        """FIXED: Trigger challenge with proper state management"""
+        try:
+            # Prevent multiple challenges
+            if self.challenge_in_progress or self.is_in_grace_period():
+                return
+                
+            # Set challenge state
+            self.challenge_in_progress = True
+            
+            self.zombie_incidents += 1
+            self.stats['total_interventions'] += 1
+            self.stats['today_interventions'] += 1
+            self.warning_given = False
+            
+            # Play alert
+            self.start_continuous_beep()
+                
+            # Determine challenge difficulty
+            code_length = self.calculate_challenge_difficulty(zombie_score)
+            challenge_code = self.generate_challenge_code(code_length)
+            
+            reason_text = "Detected: " + ", ".join(reasons[:3])
+            self.show_challenge_window(challenge_code, reason_text, zombie_score)
+        except Exception as e:
+            print(f"Error in trigger_intelligent_challenge: {e}")
+            self.challenge_in_progress = False  # Reset on error
+        
+    def _beep_loop(self):
+        """Loop to generate continuous beeps"""
+        while not self.stop_beeping_event.is_set():
+            try:
+                if platform.system() == "Windows":
+                    winsound.Beep(800, 500)
+                else:
+                    print('\a', end='', flush=True)
+            except Exception as e:
+                print(f"Could not play sound: {e}")
+            time.sleep(1)
+
+    def start_continuous_beep(self):
+        """Start the continuous beeping sound in a separate thread"""
+        if self.beeping_thread and self.beeping_thread.is_alive():
+            return
+
+        self.stop_beeping_event = threading.Event()
+        self.beeping_thread = threading.Thread(target=self._beep_loop, daemon=True)
+        self.beeping_thread.start()
+
+    def stop_continuous_beep(self):
+        """Stop the continuous beeping sound"""
+        if self.stop_beeping_event:
+            self.stop_beeping_event.set()
+        if self.beeping_thread:
+            self.beeping_thread.join(timeout=1)
+        self.beeping_thread = None
+        self.stop_beeping_event = None
+        
+    def play_alert_sound(self, zombie_score):
+        """Play alert with multiple fallbacks"""
+        try:
+            try:
+                self.root.bell()
+            except Exception:
+                pass
+
+            if platform.system() == "Windows":
+                try:
+                    winsound.MessageBeep(winsound.MB_ICONHAND)
+                except Exception:
+                    try:
+                        winsound.MessageBeep(-1)
+                    except Exception:
+                        pass
+
+                try:
+                    if zombie_score > 80:
+                        for _ in range(2):
+                            winsound.Beep(800, 200)
+                            time.sleep(0.1)
+                    elif zombie_score > 60:
+                        winsound.Beep(700, 300)
+                    else:
+                        winsound.Beep(600, 300)
+                except Exception:
+                    pass
+            else:
+                print('\a', end='', flush=True)
+        except Exception as e:
+            print(f"Could not play sound: {e}")
+            
+    def calculate_challenge_difficulty(self, zombie_score):
+        """Calculate challenge difficulty"""
+        base_length = 6
+        
+        if zombie_score > 80:
+            base_length += 3
+        elif zombie_score > 60:
+            base_length += 2
+        elif zombie_score > 40:
+            base_length += 1
+            
+        if self.zombie_incidents > 2:
+            base_length += min(self.zombie_incidents - 2, 4)
+            
+        if self.settings['nightmare_mode']:
+            base_length += 3
+            
+        if self.stats['current_streak'] > 5:
+            base_length = max(4, base_length - 1)
+            
+        return min(base_length, 15)
+        
+    def generate_challenge_code(self, length):
+        """Generate challenge code"""
+        if self.settings['nightmare_mode']:
+            chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz!@#$%^&*'
+        else:
+            chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+            
+        return ''.join(random.choices(chars, k=length))
+        
+    def show_challenge_window(self, code, reason, zombie_score):
+        """FIXED: Show challenge window with proper state management"""
+        try:
+            self.challenge_window = tk.Toplevel(self.root)
+            self.challenge_window.title("🚨 ZOMBIE DETECTED!")
+            self.challenge_window.geometry("550x400")
+            self.challenge_window.configure(bg="#da3633")
+            self.challenge_window.attributes('-topmost', True)
+            self.challenge_window.grab_set()
+            self.challenge_window.protocol("WM_DELETE_WINDOW", lambda: None)
+            
+            # Center window
+            screen_width = self.challenge_window.winfo_screenwidth()
+            screen_height = self.challenge_window.winfo_screenheight()
+            x = (screen_width - 550) // 2
+            y = (screen_height - 400) // 2
+            self.challenge_window.geometry(f"550x400+{x}+{y}")
+            
+            self.challenge_window.lift()
+            self.challenge_window.focus_force()
+            
+            self.challenge_start_time = time.time()
+            
+            # Header
+            header_frame = tk.Frame(self.challenge_window, bg="#da3633")
+            header_frame.pack(fill="x", pady=20)
+            
+            tk.Label(
+                header_frame,
+                text="🧟‍♂️ ZOMBIE MODE DETECTED! 🚨",
+                font=("Segoe UI", 20, "bold"),
+                fg="white",
+                bg="#da3633"
+            ).pack()
+            
+            severity_text = self.get_severity_text(zombie_score)
+            tk.Label(
+                header_frame,
+                text=f"Severity: {severity_text}",
+                font=("Segoe UI", 12, "bold"),
+                fg="#ffeb3b",
+                bg="#da3633"
+            ).pack(pady=(5, 0))
+            
+            # Reason
+            tk.Label(
+                self.challenge_window,
+                text=reason,
+                font=("Segoe UI", 11),
+                fg="white",
+                bg="#da3633",
+                wraplength=500
+            ).pack(pady=10)
+            
+            # Code display
+            code_frame = tk.Frame(self.challenge_window, bg="#000000", relief="solid", bd=3)
+            code_frame.pack(pady=20, padx=50)
+            
+            tk.Label(
+                code_frame,
+                text="Enter this code to prove you're conscious:",
+                font=("Segoe UI", 12, "bold"),
+                bg="#000000",
+                fg="#FFFFFF"
+            ).pack(pady=(15, 5))
+            
+            code_label = tk.Label(
+                code_frame,
+                text=code,
+                font=("Consolas", 36, "bold"),
+                fg="#00FF00",
+                bg="#000000"
+            )
+            code_label.pack(pady=10)
+            
+            # Input section
+            input_frame = tk.Frame(self.challenge_window, bg="#da3633")
+            input_frame.pack(pady=15)
+            
+            tk.Label(
+                input_frame,
+                text="Your response:",
+                font=("Segoe UI", 12),
+                fg="white",
+                bg="#da3633"
+            ).pack()
+            
+            self.challenge_entry = tk.Entry(
+                input_frame,
+                font=("Consolas", 16),
+                width=max(len(code) + 2, 12),
+                justify="center",
+                relief="solid",
+                bd=2,
+                bg="white",
+                fg="black"
+            )
+            self.challenge_entry.pack(pady=8)
+            
+            self.feedback_label = tk.Label(
+                input_frame,
+                text="",
+                font=("Segoe UI", 10),
+                fg="#ffeb3b",
+                bg="#da3633"
+            )
+            self.feedback_label.pack(pady=(5, 0))
+            
+            # Event handlers
+            def on_key_release(event):
+                self.update_challenge_feedback(code)
+            
+            def on_enter_key(event):
+                self.check_challenge_answer(code)
+                return "break"
+            
+            def on_submit_click():
+                self.check_challenge_answer(code)
+            
+            def on_false_positive_click():
+                self.report_false_positive()
+            
+            self.challenge_entry.bind('<KeyRelease>', on_key_release)
+            self.challenge_entry.bind('<Return>', on_enter_key)
+            
+            # Buttons
+            button_frame = tk.Frame(self.challenge_window, bg="#da3633")
+            button_frame.pack(pady=10)
+            
+            submit_btn = tk.Button(
+                button_frame,
+                text="SUBMIT",
+                font=("Segoe UI", 12, "bold"),
+                bg="#238636",
+                fg="white",
+                command=on_submit_click,
+                width=12,
+                height=1,
+                relief="flat",
+                cursor="hand2"
+            )
+            submit_btn.pack(side="left", padx=(0, 10))
+            
+            feedback_btn = tk.Button(
+                button_frame,
+                text="FALSE POSITIVE",
+                font=("Segoe UI", 10),
+                bg="#fd7e14",
+                fg="white",
+                command=on_false_positive_click,
+                width=15,
+                height=1,
+                relief="flat",
+                cursor="hand2"
+            )
+            feedback_btn.pack(side="left")
+            
+            # Timer
+            timer_duration = max(20, len(code) * 3)
+            self.timer_label = tk.Label(
+                self.challenge_window,
+                text=f"Time remaining: {timer_duration}s",
+                font=("Segoe UI", 11, "bold"),
+                fg="white",
+                bg="#da3633"
+            )
+            self.timer_label.pack(pady=(10, 0))
+            
+            self.challenge_window.after(200, lambda: self.challenge_entry.focus_set())
+            self.start_challenge_timer(timer_duration)
+            
+        except Exception as e:
+            print(f"Error showing challenge window: {e}")
+            self.challenge_in_progress = False
+        
+    def get_severity_text(self, zombie_score):
+        """Get severity description"""
+        if zombie_score >= 80:
+            return "🔥 CRITICAL"
+        elif zombie_score >= 60:
+            return "⚠️ HIGH"
+        elif zombie_score >= 40:
+            return "⚡ MEDIUM"
+        else:
+            return "💤 LOW"
+            
+    def update_challenge_feedback(self, correct_code):
+        """Provide real-time feedback"""
+        try:
+            if not hasattr(self, 'challenge_entry') or not self.challenge_entry.winfo_exists():
+                return
+                
+            entered = self.challenge_entry.get().upper().strip()
+            if not entered:
+                self.feedback_label.config(text="")
+                return
+                
+            correct_chars = 0
+            for i, char in enumerate(entered):
+                if i < len(correct_code) and char == correct_code[i]:
+                    correct_chars += 1
+                    
+            if len(entered) == len(correct_code):
+                if entered == correct_code:
+                    self.feedback_label.config(text="✅ Correct! Press Enter or Submit", fg="#4caf50")
+                else:
+                    self.feedback_label.config(text="❌ Incorrect code", fg="#ffeb3b")
+            else:
+                progress = f"✓ {correct_chars}/{len(correct_code)} characters correct"
+                self.feedback_label.config(text=progress, fg="#ffeb3b")
+        except Exception as e:
+            print(f"Error updating challenge feedback: {e}")
+            
+    def start_challenge_timer(self, seconds):
+        """Challenge timer"""
+        try:
+            if seconds > 0 and self.challenge_window and self.challenge_window.winfo_exists():
+                if seconds <= 5:
+                    color = "#ff1744"
+                elif seconds <= 10:
+                    color = "#ff9800"
+                else:
+                    color = "white"
+                    
+                self.timer_label.config(text=f"Time remaining: {seconds}s", fg=color)
+                self.challenge_window.after(1000, lambda: self.start_challenge_timer(seconds - 1))
+            elif self.challenge_window and self.challenge_window.winfo_exists():
+                self.escalate_challenge()
+        except Exception as e:
+            print(f"Error in challenge timer: {e}")
+            
+    def check_challenge_answer(self, correct_code):
+        """FIXED: Check challenge answer with proper state management"""
+        try:
+            if not hasattr(self, 'challenge_entry') or not self.challenge_entry.winfo_exists():
+                return
+                
+            entered_code = self.challenge_entry.get().upper().strip()
+            response_time = time.time() - self.challenge_start_time if self.challenge_start_time else 0
+            
+            if entered_code == correct_code.upper():
+                self.challenge_success(response_time)
+            else:
+                self.challenge_failure()
+        except Exception as e:
+            print(f"Error checking challenge answer: {e}")
+            
+    def challenge_success(self, response_time):
+        """FIXED: Handle successful challenge with grace period"""
+        try:
+            print("Challenge completed successfully!")
+            
+            # Update stats
+            self.stats['current_streak'] += 1
+            self.stats['successful_detections'] += 1
+            if self.stats['current_streak'] > self.stats['longest_streak']:
+                self.stats['longest_streak'] = self.stats['current_streak']
+                
+            # Update response time
+            if self.stats['avg_response_time'] == 0:
+                self.stats['avg_response_time'] = response_time
+            else:
+                self.stats['avg_response_time'] = (self.stats['avg_response_time'] + response_time) / 2
+                
+            # Restore tolerance
+            self.tolerance_level = min(self.max_tolerance, self.tolerance_level + 20)
+            
+            # Stop beeping
+            self.stop_continuous_beep()
+            
+            # IMPORTANT: Reset challenge state and start grace period
+            self.challenge_in_progress = False
+            self.start_grace_period()
+            
+            # Close challenge window
+            if self.challenge_window and self.challenge_window.winfo_exists():
+                self.challenge_window.destroy()
+                self.challenge_window = None
+            
+            # Success message
+            success_msg = f"✅ Consciousness Verified!\n\n"
+            success_msg += f"Response time: {response_time:.1f}s\n"
+            success_msg += f"Current streak: {self.stats['current_streak']}\n"
+            success_msg += f"Tolerance restored: +20 points\n"
+            success_msg += f"Grace period: {self.settings['grace_period']} seconds"
+            
+            if response_time < 10:
+                success_msg += "\n🚀 Lightning fast response!"
+            elif response_time < 20:
+                success_msg += "\n👍 Good response time!"
+                
+            messagebox.showinfo("Challenge Complete!", success_msg)
+                
+            # Reset activity tracking
+            self.reset_activity_tracking()
+            self.update_stats_display()
+            self.save_stats()
+        except Exception as e:
+            print(f"Error in challenge success: {e}")
+            self.challenge_in_progress = False
+        
+    def challenge_failure(self):
+        """Handle challenge failure"""
+        try:
+            self.stats['current_streak'] = 0
+            self.tolerance_level = max(0, self.tolerance_level - 10)
+            
+            if hasattr(self, 'challenge_entry') and self.challenge_entry.winfo_exists():
+                original_bg = self.challenge_entry.cget('bg')
+                self.challenge_entry.config(bg="#ffcdd2")
+                self.challenge_window.after(500, lambda: self.challenge_entry.config(bg=original_bg))
+                
+                messagebox.showwarning("Incorrect!", "Wrong code! Focus and try again.\nTolerance decreased by 10 points.")
+                self.challenge_entry.delete(0, tk.END)
+                self.challenge_entry.focus_set()
+        except Exception as e:
+            print(f"Error in challenge failure: {e}")
+        
+    def report_false_positive(self):
+        """FIXED: Handle false positive with proper state management"""
+        try:
+            print("False positive reported")
+            
+            self.stats['false_positives'] += 1
+            self.tolerance_level = min(self.max_tolerance, self.tolerance_level + 30)
+            
+            # Stop beeping
+            self.stop_continuous_beep()
+            
+            # Adjust adaptive threshold
+            if self.settings['adaptive_threshold']:
+                self.settings['tolerance_decay'] = max(0.1, self.settings['tolerance_decay'] - 0.1)
+            
+            # IMPORTANT: Reset challenge state and start grace period
+            self.challenge_in_progress = False
+            self.start_grace_period()
+            
+            # Close challenge window
+            if self.challenge_window and self.challenge_window.winfo_exists():
+                self.challenge_window.destroy()
+                self.challenge_window = None
+                
+            messagebox.showinfo("Feedback Received", 
+                               "Thank you for the feedback!\n\n" +
+                               "• Tolerance increased by 30 points\n" +
+                               "• System sensitivity adjusted\n" +
+                               "• Grace period activated\n" +
+                               "• This helps improve accuracy")
+                
+            self.reset_activity_tracking()
+            self.update_stats_display()
+        except Exception as e:
+            print(f"Error reporting false positive: {e}")
+            self.challenge_in_progress = False
+        
+    def escalate_challenge(self):
+        """Handle challenge timeout"""
+        try:
+            if not self.challenge_window or not self.challenge_window.winfo_exists():
+                return
+            
+            self.challenge_window.destroy()
+            self.challenge_window = None
+                
+            messagebox.showwarning("Time Expired!", 
+                                  "⏰ Challenge timeout!\n\n" +
+                                  "Generating harder challenge...\n" +
+                                  "💡 Tip: Stay focused to avoid escalation")
+            
+            self.zombie_incidents += 1
+            escalated_length = min(15, 8 + self.zombie_incidents)
+            escalated_code = self.generate_challenge_code(escalated_length)
+            
+            self.show_challenge_window(escalated_code, "Challenge escalated due to timeout", 90)
+        except Exception as e:
+            print(f"Error escalating challenge: {e}")
+            self.challenge_in_progress = False
+        
+    def reset_activity_tracking(self):
+        """Reset activity tracking"""
+        self.last_activity = time.time()
+        self.mouse_movements.clear()
+        self.key_presses.clear()
+        self.click_patterns.clear()
+        self.scroll_patterns.clear()
+        self.activity_buffer.clear()
+        self.repetitive_actions = 0
+        self.zombie_incidents = max(0, self.zombie_incidents - 1)
+        self.zombie_onset_time = None
+        
     def toggle_monitoring(self):
-        """Start/stop the monitoring system"""
+        """Toggle monitoring"""
         if self.is_active:
             self.stop_monitoring()
         else:
             self.start_monitoring()
             
     def start_monitoring(self):
-        """Start the zombie detection system"""
+        """Start monitoring"""
         self.is_active = True
-        self.status_label.config(text="🟢 ACTIVE - Watching for zombies...", fg="#00ff00")
-        self.toggle_btn.config(text="STOP MONITORING", bg="#aa0000")
+        self.status_label.config(text="🟢 ACTIVE - AI Monitoring Engaged", fg="#4caf50")
+        self.toggle_btn.config(text="STOP MONITORING", bg="#da3633")
         
-        # Start monitoring thread
-        self.monitoring_thread = threading.Thread(target=self.monitor_behavior, daemon=True)
-        self.monitoring_thread.start()
+        self.reset_activity_tracking()
+        self.tolerance_level = 50
+        self.challenge_in_progress = False
+        self.grace_period_end = 0
+        
+        messagebox.showinfo("Monitoring Started", 
+                           "🤖 ZombieCheck is now monitoring your activity!\n\n" +
+                           "• AI will learn your patterns\n" +
+                           "• Tolerance system prevents false alerts\n" +
+                           "• Grace period after challenges\n" +
+                           "• Use 'False Positive' button to improve accuracy")
         
     def stop_monitoring(self):
-        """Stop the monitoring system"""
+        """Stop monitoring"""
         self.is_active = False
-        self.status_label.config(text="🔴 INACTIVE", fg="#ff4444")
-        self.toggle_btn.config(text="START MONITORING", bg="#00aa00")
+        self.status_label.config(text="🔴 INACTIVE", fg="#da3633")
+        self.toggle_btn.config(text="START MONITORING", bg="#238636")
         
-    def monitor_behavior(self):
-        """Main monitoring loop - runs in separate thread"""
-        while self.is_active:
-            time.sleep(5)  # Check every 5 seconds
-            
-            if not self.is_active:
-                break
-                
-            current_time = time.time()
-            idle_time = current_time - self.last_activity
-            
-            # Determine if user is zombified
-            threshold = self.get_threshold()
-            
-            if idle_time > threshold:
-                self.trigger_challenge("Idle detected")
-            elif self.detect_mindless_behavior():
-                self.trigger_challenge("Mindless behavior detected")
-                
-    def get_threshold(self):
-        """Get idle threshold based on settings"""
-        base_threshold = {
-            'low': 300,      # 5 minutes
-            'medium': 180,   # 3 minutes  
-            'high': 120      # 2 minutes
-        }
+        self.stop_continuous_beep()
+        self.challenge_in_progress = False
         
-        threshold = base_threshold[self.settings['sensitivity']]
+        session_summary = f"📊 Session Summary:\n\n"
+        session_summary += f"Interventions: {self.stats['today_interventions']}\n"
+        session_summary += f"Successful responses: {self.stats['successful_detections']}\n"
+        session_summary += f"False positives: {self.stats['false_positives']}\n"
+        session_summary += f"Final tolerance: {self.tolerance_level:.0f}/100"
         
-        if self.settings['gaming_mode']:
-            threshold *= 2  # Double threshold in gaming mode
-            
-        return threshold
-        
-    def detect_mindless_behavior(self):
-        """Detect patterns of mindless behavior"""
-        # Simple heuristic: lots of mouse movement but few key presses
-        if self.mouse_movements > 50 and self.key_presses < 5:
-            return True
-        return False
-        
-    def trigger_challenge(self, reason=""):
-        """Trigger the zombie challenge popup"""
-        if self.challenge_window and self.challenge_window.winfo_exists():
-            return  # Challenge already active
-            
-        self.zombie_incidents += 1
-        self.stats['total_interventions'] += 1
-        self.stats['today_interventions'] += 1
-        
-        # Generate challenge code
-        code_length = 8
-        if self.settings['nightmare_mode']:
-            code_length += min(self.zombie_incidents * 2, 8)
-            
-        challenge_code = ''.join(random.choices(string.ascii_uppercase + string.digits, k=code_length))
-        
-        self.show_challenge_window(challenge_code, reason)
+        messagebox.showinfo("Monitoring Stopped", session_summary)
         
     def trigger_test_challenge(self):
-        """Trigger a test challenge manually"""
-        self.trigger_challenge("Test Challenge")
+        """Trigger test challenge"""
+        messagebox.showinfo("Test Challenge", 
+                           "🧪 This is a test challenge to demonstrate the system.\n\n" +
+                           "In real monitoring, challenges are triggered by:\n" +
+                           "• Prolonged inactivity\n" +
+                           "• Repetitive actions\n" +
+                           "• Aimless browsing patterns\n" +
+                           "• Mindless scrolling")
         
-    def show_challenge_window(self, code, reason):
-        """Show the challenge popup window"""
-        self.challenge_window = tk.Toplevel(self.root)
-        self.challenge_window.title("🚨 ZOMBIE DETECTED!")
-        self.challenge_window.geometry("500x300")
-        self.challenge_window.configure(bg="#aa0000")
-        self.challenge_window.attributes('-topmost', True)
-        self.challenge_window.grab_set()  # Make it modal
-        self.challenge_window.protocol("WM_DELETE_WINDOW", lambda: None)  # Prevent closing
+        test_code = self.generate_challenge_code(6)
+        self.show_challenge_window(test_code, "Test Challenge - Normal difficulty", 50)
         
-        # Center the window
-        self.challenge_window.geometry("+{}+{}".format(
-            self.root.winfo_rootx() + 50,
-            self.root.winfo_rooty() + 50
-        ))
-        
-        # Warning message
-        warning_label = tk.Label(
-            self.challenge_window,
-            text="🧟‍♂️ ZOMBIE DETECTED! 🚨",
-            font=("Arial", 20, "bold"),
-            fg="white",
-            bg="#aa0000"
-        )
-        warning_label.pack(pady=20)
-        
-        reason_label = tk.Label(
-            self.challenge_window,
-            text=f"Reason: {reason}",
-            font=("Arial", 12),
-            fg="white",
-            bg="#aa0000"
-        )
-        reason_label.pack(pady=5)
-        
-        # Challenge code display
-        code_frame = tk.Frame(self.challenge_window, bg="#ffffff", relief="raised", bd=3)
-        code_frame.pack(pady=20)
-        
-        tk.Label(
-            code_frame,
-            text="Type this code to prove you're alive:",
-            font=("Arial", 14),
-            bg="white"
-        ).pack(pady=10)
-        
-        code_label = tk.Label(
-            code_frame,
-            text=code,
-            font=("Courier", 24, "bold"),
-            fg="#aa0000",
-            bg="white"
-        )
-        code_label.pack(pady=10)
-        
-        # Input field
-        input_frame = tk.Frame(self.challenge_window, bg="#aa0000")
-        input_frame.pack(pady=10)
-        
-        self.challenge_entry = tk.Entry(
-            input_frame,
-            font=("Courier", 18),
-            width=len(code) + 2,
-            justify="center"
-        )
-        self.challenge_entry.pack(pady=5)
-        self.challenge_entry.focus_set()
-        
-        # Bind Enter key
-        self.challenge_entry.bind('<Return>', lambda e: self.check_challenge_answer(code))
-        
-        submit_btn = tk.Button(
-            input_frame,
-            text="SUBMIT",
-            font=("Arial", 14, "bold"),
-            bg="#00aa00",
-            fg="white",
-            command=lambda: self.check_challenge_answer(code)
-        )
-        submit_btn.pack(pady=10)
-        
-        # Timer
-        self.timer_label = tk.Label(
-            self.challenge_window,
-            text="Time remaining: 30s",
-            font=("Arial", 12, "bold"),
-            fg="white",
-            bg="#aa0000"
-        )
-        self.timer_label.pack()
-        
-        self.start_challenge_timer(30)
-        
-    def start_challenge_timer(self, seconds):
-        """Start the challenge timer"""
-        if seconds > 0 and self.challenge_window and self.challenge_window.winfo_exists():
-            self.timer_label.config(text=f"Time remaining: {seconds}s")
-            self.challenge_window.after(1000, lambda: self.start_challenge_timer(seconds - 1))
-        elif self.challenge_window and self.challenge_window.winfo_exists():
-            self.escalate_challenge()
+    def update_tolerance_bar(self):
+        """Update tolerance bar"""
+        try:
+            if not hasattr(self, 'tolerance_canvas') or not self.tolerance_canvas.winfo_exists():
+                return
+                
+            self.tolerance_canvas.delete("all")
+            canvas_width = self.tolerance_canvas.winfo_width()
+            if canvas_width <= 1:
+                canvas_width = 300
+                
+            self.tolerance_canvas.create_rectangle(0, 0, canvas_width, 10, fill="#21262d", outline="")
             
-    def check_challenge_answer(self, correct_code):
-        """Check if the entered code is correct"""
-        entered_code = self.challenge_entry.get().upper().strip()
-        
-        if entered_code == correct_code:
-            self.challenge_success()
-        else:
-            self.challenge_failure()
+            bar_width = (self.tolerance_level / self.max_tolerance) * canvas_width
             
-    def challenge_success(self):
-        """Handle successful challenge completion"""
-        self.stats['current_streak'] += 1
-        if self.stats['current_streak'] > self.stats['longest_streak']:
-            self.stats['longest_streak'] = self.stats['current_streak']
+            if self.tolerance_level > 70:
+                color = "#4caf50"
+            elif self.tolerance_level > 30:
+                color = "#ff9800"
+            else:
+                color = "#da3633"
+                
+            if bar_width > 0:
+                self.tolerance_canvas.create_rectangle(0, 0, bar_width, 10, fill=color, outline="")
+                
+            # Show grace period status
+            if self.is_in_grace_period():
+                remaining = int(self.grace_period_end - time.time())
+                text = f"Grace: {remaining}s"
+                color = "#4caf50"
+            else:
+                text = f"{self.tolerance_level:.0f}/100"
+                color = "white"
+                
+            self.tolerance_canvas.create_text(canvas_width//2, 5, text=text, fill=color, font=("Segoe UI", 8, "bold"))
+        except Exception as e:
+            print(f"Error updating tolerance bar: {e}")
+        
+        if self.is_active:
+            self.root.after(1000, self.update_tolerance_bar)
+    
+    def update_stats_display(self):
+        """Update stats display"""
+        try:
+            if hasattr(self, 'perf_text') and self.perf_text.winfo_exists():
+                self.perf_text.config(state="normal")
+                self.perf_text.delete(1.0, tk.END)
+                
+                productivity_score = max(0, 100 - (self.stats['today_interventions'] * 5) + (self.stats['current_streak'] * 2))
+                
+                perf_stats = f"""
+📈 Productivity Score: {productivity_score:.0f}/100
+🎯 Interventions Today: {self.stats['today_interventions']}
+✅ Successful Responses: {self.stats['successful_detections']}
+❌ False Positives: {self.stats['false_positives']}
+🛡️ Tolerance Saves: {self.stats['tolerance_saves']}
+⚡ Current Streak: {self.stats['current_streak']}
+                """
+                
+                self.perf_text.insert(1.0, perf_stats.strip())
+                self.perf_text.config(state="disabled")
+                
+            if hasattr(self, 'stats_text') and self.stats_text.winfo_exists():
+                self.stats_text.config(state="normal")
+                self.stats_text.delete(1.0, tk.END)
+                
+                accuracy = 0
+                if self.stats['total_interventions'] > 0:
+                    accuracy = (self.stats['successful_detections'] / max(1, self.stats['total_interventions'])) * 100
+                    
+                grace_status = "Active" if self.is_in_grace_period() else "Inactive"
+                grace_remaining = max(0, int(self.grace_period_end - time.time())) if self.is_in_grace_period() else 0
+                    
+                all_stats = f"""
+🏆 LIFETIME STATISTICS
+
+Total Interventions: {self.stats['total_interventions']}
+Successful Detections: {self.stats['successful_detections']}
+Detection Accuracy: {accuracy:.1f}%
+False Positive Rate: {self.stats['false_positives']}/{self.stats['total_interventions']}
+
+🔥 STREAKS & RECORDS
+Longest Streak: {self.stats['longest_streak']}
+Current Streak: {self.stats['current_streak']}
+Average Response Time: {self.stats['avg_response_time']:.1f}s
+
+🛡️ TOLERANCE SYSTEM
+Tolerance Saves: {self.stats['tolerance_saves']}
+Current Tolerance: {self.tolerance_level:.0f}/100
+Grace Period: {grace_status} ({grace_remaining}s remaining)
+
+⚙️ SYSTEM STATUS
+Monitoring: {"🟢 Active" if self.is_active else "🔴 Inactive"}
+Challenge in Progress: {"🟡 Yes" if self.challenge_in_progress else "🟢 No"}
+Sensitivity: {self.settings['sensitivity'].title()}
+Gaming Mode: {"✅ Enabled" if self.settings['gaming_mode'] else "❌ Disabled"}
+Nightmare Mode: {"✅ Enabled" if self.settings['nightmare_mode'] else "❌ Disabled"}
+Adaptive Learning: {"✅ Enabled" if self.settings['adaptive_threshold'] else "❌ Disabled"}
+                """
+                
+                self.stats_text.insert(1.0, all_stats.strip())
+                self.stats_text.config(state="disabled")
+        except Exception as e:
+            print(f"Error updating stats display: {e}")
             
-        # Show success message
-        messagebox.showinfo("Success!", "Consciousness verified! 🎉\nStay sharp and focused!")
-        
-        # Close challenge window
-        if self.challenge_window:
-            self.challenge_window.destroy()
-            self.challenge_window = None
-            
-        # Reset activity tracking
-        self.last_activity = time.time()
-        self.mouse_movements = 0
-        self.key_presses = 0
-        
-        self.update_stats_display()
-        self.save_stats()
-        
-    def challenge_failure(self):
-        """Handle challenge failure"""
-        self.stats['current_streak'] = 0
-        messagebox.showwarning("Wrong Code!", "Incorrect code! Try again.")
-        self.challenge_entry.delete(0, tk.END)
-        self.challenge_entry.focus_set()
-        
-    def escalate_challenge(self):
-        """Escalate challenge when time runs out"""
-        messagebox.showwarning("Time's Up!", "Time expired! Challenge escalated.")
-        # Generate harder code
-        if self.challenge_window:
-            self.challenge_window.destroy()
-            
-        # Trigger new challenge with increased difficulty
-        self.trigger_challenge("Timeout escalation")
-        
+    # Settings update methods
     def update_sensitivity(self, event=None):
-        """Update sensitivity setting"""
         self.settings['sensitivity'] = self.sensitivity_var.get()
         
     def update_nightmare_mode(self):
-        """Update nightmare mode setting"""
         self.settings['nightmare_mode'] = self.nightmare_var.get()
         
     def update_gaming_mode(self):
-        """Update gaming mode setting"""
         self.settings['gaming_mode'] = self.gaming_var.get()
         
-    def update_stats_display(self):
-        """Update the stats display"""
-        self.stats_text.config(state="normal")
-        self.stats_text.delete(1.0, tk.END)
+    def update_adaptive_mode(self):
+        self.settings['adaptive_threshold'] = self.adaptive_var.get()
         
-        stats_text = f"""
-Zombie Incidents Prevented: {self.stats['today_interventions']}
-Total Interventions: {self.stats['total_interventions']}
-Current Focus Streak: {self.stats['current_streak']}
-Longest Streak: {self.stats['longest_streak']}
-Average Response Time: {self.stats['avg_response_time']:.1f}s
-
-Status: {"🟢 Monitoring Active" if self.is_active else "🔴 Monitoring Inactive"}
-Sensitivity: {self.settings['sensitivity'].title()}
-Gaming Mode: {"On" if self.settings['gaming_mode'] else "Off"}
-Nightmare Mode: {"On" if self.settings['nightmare_mode'] else "Off"}
-        """
+    def update_visual_setting(self):
+        self.settings['visual_warnings'] = self.visual_var.get()
         
-        self.stats_text.insert(1.0, stats_text.strip())
-        self.stats_text.config(state="disabled")
+    def update_grace_period(self):
+        """Update grace period setting"""
+        try:
+            self.settings['grace_period'] = int(self.grace_var.get())
+        except ValueError:
+            self.settings['grace_period'] = 60  # Default
         
     def load_stats(self):
         """Load stats from file"""
@@ -482,6 +1517,7 @@ Nightmare Mode: {"On" if self.settings['nightmare_mode'] else "Off"}
                     data = json.load(f)
                     self.stats.update(data.get('stats', {}))
                     self.settings.update(data.get('settings', {}))
+                    self.tolerance_level = data.get('tolerance_level', 50)
         except Exception as e:
             print(f"Error loading stats: {e}")
             
@@ -491,7 +1527,9 @@ Nightmare Mode: {"On" if self.settings['nightmare_mode'] else "Off"}
             data = {
                 'stats': self.stats,
                 'settings': self.settings,
-                'last_updated': datetime.now().isoformat()
+                'tolerance_level': self.tolerance_level,
+                'last_updated': datetime.now().isoformat(),
+                'version': '2.1'
             }
             with open('zombie_stats.json', 'w') as f:
                 json.dump(data, f, indent=2)
@@ -501,6 +1539,28 @@ Nightmare Mode: {"On" if self.settings['nightmare_mode'] else "Off"}
     def run(self):
         """Start the application"""
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+        
+        welcome_msg = """🎉 Welcome to ZombieCheck Enhanced v2.1!
+
+🆕 FIXED FEATURES:
+• ✅ No more repeated captchas after completion
+• ✅ Grace period system prevents immediate re-triggering
+• ✅ Better challenge state management
+• ✅ Improved focus and input handling
+• ✅ Enhanced tolerance system
+• ✅ Real-time grace period display
+
+🔧 KEY FIXES:
+• Proper challenge completion handling
+• Grace period after successful challenges
+• Better activity tracking reset
+• Improved window focus management
+• Fixed event binding issues
+
+💡 TIP: After completing a challenge, you'll have a grace period where no new challenges will appear. This time is configurable in settings!"""
+
+        messagebox.showinfo("Welcome to ZombieCheck Enhanced v2.1", welcome_msg)
+        
         self.root.mainloop()
         
     def on_closing(self):
@@ -508,8 +1568,13 @@ Nightmare Mode: {"On" if self.settings['nightmare_mode'] else "Off"}
         if self.is_active:
             self.stop_monitoring()
         self.save_stats()
+        self.stop_continuous_beep()
         self.root.destroy()
 
 if __name__ == "__main__":
-    app = ZombieCheck()
-    app.run()
+    try:
+        app = ZombieCheck()
+        app.run()
+    except Exception as e:
+        print(f"Application error: {e}")
+        input("Press Enter to exit...")

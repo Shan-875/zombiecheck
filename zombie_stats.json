@@ -1,17 +1,28 @@
 {
   "stats": {
-    "total_interventions": 6,
-    "today_interventions": 6,
-    "longest_streak": 6,
-    "current_streak": 6,
-    "avg_response_time": 0
+    "total_interventions": 16,
+    "today_interventions": 16,
+    "longest_streak": 30,
+    "current_streak": 30,
+    "avg_response_time": 17.730648300844706,
+    "false_positives": 3,
+    "successful_detections": 24,
+    "tolerance_saves": 7,
+    "daily_productivity_score": 100
   },
   "settings": {
-    "sensitivity": "medium",
+    "sensitivity": "adaptive",
     "idle_threshold": 180,
-    "scroll_threshold": 120,
+    "mindless_threshold": 90,
+    "tolerance_decay": 0.20000000000000004,
     "nightmare_mode": false,
-    "gaming_mode": false
+    "gaming_mode": false,
+    "visual_warnings": true,
+    "adaptive_threshold": true,
+    "grace_period": 30,
+    "scroll_threshold": 120
   },
-  "last_updated": "2025-08-08T20:33:12.617464"
+  "tolerance_level": 61.099999999999554,
+  "last_updated": "2025-08-09T02:15:47.127112",
+  "version": "2.1"
 }
