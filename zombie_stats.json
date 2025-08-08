@@ -1,0 +1,17 @@
+{
+  "stats": {
+    "total_interventions": 6,
+    "today_interventions": 6,
+    "longest_streak": 6,
+    "current_streak": 6,
+    "avg_response_time": 0
+  },
+  "settings": {
+    "sensitivity": "medium",
+    "idle_threshold": 180,
+    "scroll_threshold": 120,
+    "nightmare_mode": false,
+    "gaming_mode": false
+  },
+  "last_updated": "2025-08-08T20:33:12.617464"
+}
