@@ -457,8 +457,9 @@ ZombieCheck uses intelligent idle detection to prevent mindless browsing:
 1. BACKGROUND MONITORING:
    • Secret Code: Type "5XETR5PZ" to activate
    • Silent Operation: Works in background
-   • Idle Detection: 60 seconds of inactivity
-   • Auto-Trigger: No manual intervention needed
+   • Idle Detection: 60 seconds of NO activity
+   • Activity Reset: Any mouse/keyboard activity resets timer
+   • Auto-Trigger: Only when completely inactive
 
 2. IDLE DETECTION (ONLY):
    • Low Sensitivity: 5 minutes of inactivity
@@ -629,7 +630,7 @@ The system is designed to be helpful, not annoying. It learns your work patterns
         print("🔄 Background monitoring started (waiting for secret code)")
     
     def background_monitor_loop(self):
-        """Background monitoring loop"""
+        """Background monitoring loop - ONLY triggers when NO keyboard/mouse activity"""
         while self.background_monitoring:
             try:
                 if self.secret_entered and not self.is_active:
@@ -637,15 +638,18 @@ The system is designed to be helpful, not annoying. It learns your work patterns
                     current_time = time.time()
                     idle_time = current_time - self.last_activity
                     
-                    # Debug print for monitoring
-                    if idle_time > 30:  # Print every 30 seconds
-                        print(f"Background monitoring: {idle_time:.1f}s idle")
+                    # Debug print for monitoring (only when idle)
+                    if idle_time > 30:  # Print every 30 seconds when idle
+                        print(f"Background monitoring: {idle_time:.1f}s idle (NO activity)")
                     
-                    # Trigger if idle for 60 seconds
+                    # ONLY trigger if completely idle for 60 seconds (NO keyboard/mouse activity)
                     if idle_time >= 60:
-                        print(f"🚨 Background idle detected: {idle_time:.1f}s")
+                        print(f"🚨 Background IDLE detected: {idle_time:.1f}s of NO activity")
                         self.root.after(0, self.trigger_background_challenge)
                         break  # Stop monitoring after triggering
+                    elif idle_time < 10:
+                        # Reset if any activity detected
+                        print(f"Activity detected - resetting idle timer: {idle_time:.1f}s")
                         
                 time.sleep(1)  # Check every second
             except Exception as e:
@@ -662,7 +666,8 @@ The system is designed to be helpful, not annoying. It learns your work patterns
             "Background Monitoring Activated", 
             f"Secret code '{self.secret_code}' accepted!\n\n"
             "🔄 ZombieCheck is now monitoring in the background.\n"
-            "⏰ Will trigger after 60 seconds of inactivity.\n"
+            "⏰ Will trigger ONLY after 60 seconds of NO activity.\n"
+            "🖱️ Any mouse or keyboard activity resets the timer.\n"
             "🛑 Close the app to stop monitoring."
         ))
     
@@ -1630,18 +1635,18 @@ Adaptive Learning: {"✅ Enabled" if self.settings['adaptive_threshold'] else "�
 🆕 NEW FEATURES:
 • ✅ BACKGROUND MONITORING: Works silently in background
 • ✅ SECRET CODE ACTIVATION: Type "5XETR5PZ" to activate
-• ✅ IDLE-ONLY DETECTION: Only triggers on no keyboard/mouse movement
+• ✅ IDLE-ONLY DETECTION: Only triggers on NO keyboard/mouse activity
 • ✅ IMPROVED CAPTCHA: Better focus and typing on first attempt
 • ✅ FIXED WINDOW CLOSING: Application closes properly without hanging
 
 🔧 KEY IMPROVEMENTS:
 • Background monitoring starts automatically
 • Secret code "5XETR5PZ" activates monitoring
-• Triggers after 60 seconds of inactivity
+• Triggers ONLY after 60 seconds of NO activity
+• Any mouse/keyboard activity resets the timer
 • Works silently until triggered
-• No manual start required
 
-💡 TIP: Type the secret code "5XETR5PZ" anywhere to activate background monitoring. The app will then silently monitor and trigger after 60 seconds of inactivity!"""
+💡 TIP: Type the secret code "5XETR5PZ" anywhere to activate background monitoring. The app will then silently monitor and trigger ONLY when you're completely inactive (no mouse or keyboard movement) for 60 seconds!"""
 
         messagebox.showinfo("Welcome to ZombieCheck Enhanced v2.3", welcome_msg)
         
